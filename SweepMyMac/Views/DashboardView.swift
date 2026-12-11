@@ -280,7 +280,6 @@ struct DashboardView: View {
         let isID = languageManager.language == .indonesian
         let selectedCount = viewModel.selection.selectedItems.count
         let selectedBytes = viewModel.selection.selectedSize(from: viewModel.categoryItems)
-        let totalEligible = viewModel.totalPotentialReclaimable
         let hasScanned = viewModel.scanSummary != nil
         
         let statusIcon: String = {
