@@ -57,7 +57,7 @@ struct ReviewCleanupView: View {
                                             .cornerRadius(4)
                                         }
                                         
-                                        if let owner = item.ownerApplication {
+                                        if let owner = item.ownerApplication, owner != item.name {
                                             Text(isID ? "Aplikasi: \(owner)" : "App: \(owner)")
                                                 .font(.system(size: 9, weight: .medium))
                                                 .padding(.horizontal, 6)
@@ -102,13 +102,13 @@ struct ReviewCleanupView: View {
                     }
                     .padding(.horizontal, 24)
                     
-                    if !plan.warnings.isEmpty {
+                    if !plan.skipped.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(isID ? "Peringatan Validasi" : "Validation Warnings")
+                            Text(isID ? "\(plan.skipped.count) item akan dilewati" : "\(plan.skipped.count) item(s) will be skipped")
                                 .font(.headline)
                                 .foregroundColor(Color.mcCoral)
-                            ForEach(0..<plan.warnings.count, id: \.self) { i in
-                                Text("• \(warningDescription(plan.warnings[i], isID: isID))")
+                            ForEach(plan.skipped) { skipped in
+                                Text("• \(skipped.item.name): \(warningDescription(skipped.reason, isID: isID))")
                                     .font(.caption)
                                     .foregroundColor(Color.mcCoral)
                             }
@@ -135,7 +135,7 @@ struct ReviewCleanupView: View {
                         Spacer()
                         Text(ByteFormatter.string(from: plan.totalSize))
                             .font(.headline)
-                            .foregroundColor(.orange)
+                            .foregroundColor(Color.mcOnSurface)
                     }
                     
                     // 3 Bucket Breakdown Chips
@@ -188,19 +188,20 @@ struct ReviewCleanupView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     
-                    Text(isID ? "Berkas ini akan dipindahkan ke Trash secara aman." : "These files will be safely moved to macOS Trash.")
+                    Text(isID ? "Item dipindahkan ke Tempat Sampah dan bisa dipulihkan sebelum Tempat Sampah dikosongkan." : "Items go to the Trash and can be restored until you empty it.")
                         .font(.caption)
                         .foregroundColor(Color.mcOnSurfaceVariant)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
                 .background(Color.mcSurfaceHighest)
             }
             
             if !viewModel.isCleaningUp && viewModel.cleanupResults.isEmpty {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
+                    Spacer()
                     Button(isID ? "Kembali" : "Back") {
                         isPresented = false
                     }
@@ -208,16 +209,16 @@ struct ReviewCleanupView: View {
                     .controlSize(.large)
                     .keyboardShortcut(.cancelAction)
                     
-                    Button(isID ? "Pindahkan ke Tong Sampah" : "Move to Trash") {
+                    Button(isID ? "Pindahkan ke Tempat Sampah" : "Move to Trash") {
                         showingConfirmation = true
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.mcCyan)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isValidating || (cleanupPlan?.items.isEmpty ?? true) || !(cleanupPlan?.warnings.isEmpty ?? true))
+                    .disabled(isValidating || (cleanupPlan?.items.isEmpty ?? true))
                     .alert(isPresented: $showingConfirmation) {
-                        let alertTitle = isID ? "Pindahkan ke Tong Sampah?" : "Move to Trash?"
+                        let alertTitle = isID ? "Pindahkan ke Tempat Sampah?" : "Move to Trash?"
                         let alertMsg = isID ?
                             "\(cleanupPlan?.items.count ?? 0) item (\(ByteFormatter.string(from: cleanupPlan?.totalSize ?? 0)))\n\nBerkas ini akan dipindahkan ke macOS Trash. SweepMyMac tidak akan menghapusnya secara permanen.\n\nAnda dapat meninjau atau memulihkannya nanti di Trash." :
                             "\(cleanupPlan?.items.count ?? 0) items (\(ByteFormatter.string(from: cleanupPlan?.totalSize ?? 0)))\n\nThese files will be moved to macOS Trash. SweepMyMac will not permanently delete them.\n\nYou can review or restore them later from the Trash."
@@ -235,10 +236,13 @@ struct ReviewCleanupView: View {
                         )
                     }
                 }
-                .padding(.bottom, 20)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+                .padding(.bottom, 18)
+                .background(Color.mcSurfaceHighest)
             }
         }
-        .frame(width: 500, height: 600)
+        .frame(width: 520, height: sheetHeight)
         .background(Color.mcSurfaceContainer)
         .overlay {
             if viewModel.isCleaningUp {
@@ -266,47 +270,29 @@ struct ReviewCleanupView: View {
         }
     }
     
+    /// Grows with the list instead of leaving a large empty area for a short selection.
+    private var sheetHeight: CGFloat {
+        let rows = CGFloat(cleanupPlan?.items.count ?? 3)
+        let skipped = CGFloat(cleanupPlan?.skipped.count ?? 0)
+        return min(640, max(360, 250 + rows * 68 + (skipped > 0 ? 50 + skipped * 18 : 0)))
+    }
+    
     private func validateSelection() {
         isValidating = true
         
-        Task {
-            let validator = DefaultCleanupValidator()
-            let allItems = viewModel.categoryItems.values.flatMap { $0 }
-            let selectedScanItems = allItems.filter { selection.isSelected($0) }
-            
-            var validItems: [ScanResultItem] = []
-            var warnings: [CleanupWarning] = []
-            var totalSize: Int64 = 0
-            
-            for item in selectedScanItems {
-                let result = validator.validate(item)
-                switch result {
-                case .valid:
-                    validItems.append(item)
-                    totalSize += item.size
-                case .invalid(let reason):
-                    if !warnings.contains(reason) {
-                        warnings.append(reason)
-                    }
-                }
-            }
-            
-            // Artificial delay for UX
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            
-            self.cleanupPlan = CleanupPlan(items: validItems, totalSize: totalSize, warnings: warnings)
-            self.isValidating = false
-        }
+        let selected = viewModel.categoryItems.values.flatMap { $0 }.filter { selection.isSelected($0) }
+        cleanupPlan = CleanupPlan.make(from: selected)
+        isValidating = false
     }
     
     private func warningDescription(_ warning: CleanupWarning, isID: Bool) -> String {
         switch warning {
         case .protectedPath:
-            return isID ? "Jalur sistem yang terlindungi dipilih." : "A protected path was selected."
+            return isID ? "Lokasi terlindungi." : "Protected location."
         case .unknownItem:
-            return isID ? "Item yang tidak dikenal atau belum diverifikasi dipilih." : "An unknown or unverified item was selected."
+            return isID ? "Item tidak dikenal." : "Unrecognized item."
         case .pathOutsideHomeDirectory:
-            return isID ? "Item di luar direktori beranda dipilih." : "An item outside your home directory was selected."
+            return isID ? "Berada di luar folder pengguna." : "Outside your home folder."
         case .itemDisappeared:
             return isID ? "Item sudah tidak ditemukan di disk penyimpanan." : "An item no longer exists on disk."
         case .permissionDenied:

@@ -6,13 +6,13 @@ actor LocalFilesystemScanner: StorageScanner {
         let fileManager = FileManager.default
         let homeDir = fileManager.homeDirectoryForCurrentUser
         
-        let values = try homeDir.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey])
+        let values = try homeDir.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeNameKey])
         
         let totalSpace = Int64(values.volumeTotalCapacity ?? 0)
         let availableSpace = Int64(values.volumeAvailableCapacity ?? 0)
         let usedSpace = max(0, totalSpace - availableSpace)
         
-        return StorageSummary(totalSpace: totalSpace, usedSpace: usedSpace, reclaimableSpace: 0)
+        return StorageSummary(totalSpace: totalSpace, usedSpace: usedSpace, reclaimableSpace: 0, volumeName: values.volumeName)
     }
     
     func scanCategory(_ category: CleanupCategory) async throws -> [ScanResultItem] {

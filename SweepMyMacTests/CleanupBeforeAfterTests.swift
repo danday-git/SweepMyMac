@@ -24,7 +24,7 @@ final class CleanupBeforeAfterTests: XCTestCase {
         let stat1 = CategoryCleanupStat(category: .caches, count: 5, bytes: 2_000_000_000)
         let stat2 = CategoryCleanupStat(category: .appLeftovers, count: 2, bytes: 500_000_000)
         
-        // Scenario 1: APFS latency where volumeAvailableCapacity has not updated yet
+        // Scenario 1: files are in the Trash, so the volume has not gained any free space
         let summary1 = CleanupBeforeAfter(
             timestamp: Date(),
             beforeFreeBytes: 50_000_000_000,
@@ -40,9 +40,7 @@ final class CleanupBeforeAfterTests: XCTestCase {
         )
         
         XCTAssertEqual(summary1.bytesMoved, 2_500_000_000)
-        XCTAssertEqual(summary1.effectiveAfterFreeBytes, 52_500_000_000, "Projected free space should be beforeFreeBytes + bytesMoved")
-        XCTAssertEqual(summary1.effectiveAfterUsedBytes, 197_500_000_000, "Projected used space should be beforeUsedBytes - bytesMoved")
-        XCTAssertEqual(summary1.freeSpaceGain, 2_500_000_000)
+        XCTAssertEqual(summary1.freeSpaceGain, 0, "No projected numbers: only measured free space counts")
         XCTAssertEqual(summary1.reclaimableReduction, 2_500_000_000)
         XCTAssertEqual(summary1.itemsMovedCount, 7)
         XCTAssertEqual(summary1.itemsFailedCount, 0)
@@ -63,7 +61,6 @@ final class CleanupBeforeAfterTests: XCTestCase {
             categoryStats: [stat1]
         )
         
-        XCTAssertEqual(summary2.effectiveAfterFreeBytes, 53_000_000_000)
         XCTAssertEqual(summary2.freeSpaceGain, 3_000_000_000)
         XCTAssertEqual(summary2.reclaimableReduction, 3_000_000_000)
     }

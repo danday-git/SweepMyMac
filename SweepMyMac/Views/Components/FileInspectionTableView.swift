@@ -7,6 +7,13 @@ struct FileInspectionTableView: View {
     var onSelectionChanged: (() -> Void)? = nil
     
     @State private var hoveredItemId: UUID? = nil
+    @State private var explainedItem: ScanResultItem? = nil
+    @State private var expandedGroups: Set<ItemGroup.Kind> = Set(ItemGroup.Kind.allCases.filter { $0.startsExpanded })
+    
+    /// While searching or showing one category, every group is open so nothing is hidden.
+    private var isFiltering: Bool {
+        viewModel.selectedCategoryFilter != nil || !viewModel.searchText.isEmpty
+    }
     
     // Items filtered and sorted from the viewModel
     private var allDisplayItems: [ScanResultItem] {
@@ -51,12 +58,6 @@ struct FileInspectionTableView: View {
         }
     }
     
-    private var areAllVisibleSelected: Bool {
-        let eligible = allDisplayItems.filter { $0.isEligibleForCleanup }
-        guard !eligible.isEmpty else { return false }
-        return selection.isAllSelected(in: eligible)
-    }
-    
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             // MARK: - Toolbar Header
@@ -80,23 +81,16 @@ struct FileInspectionTableView: View {
                 alignment: .bottom
             )
             
-            // MARK: - Minimal Table Container
+            // MARK: - Grouped list
             VStack(spacing: 0) {
-                // Table Column Header
-                tableHeaderView
-                
-                Divider()
-                    .background(Color.mcOutlineVariant.opacity(0.2))
-                
-                // Table Rows
                 if allDisplayItems.isEmpty {
                     emptyItemsPlaceholder
                 } else {
-                    LazyVStack(spacing: 0) {
-                        ForEach(allDisplayItems) { item in
-                            tableRow(for: item)
-                            Divider()
-                                .background(Color.mcOutlineVariant.opacity(0.15))
+                    let groups = ItemGroup.make(from: allDisplayItems)
+                    ForEach(groups) { group in
+                        groupSection(group)
+                        if group.kind != groups.last?.kind {
+                            Divider().background(Color.mcOutlineVariant.opacity(0.3))
                         }
                     }
                 }
@@ -116,18 +110,37 @@ struct FileInspectionTableView: View {
         )
         .cornerRadius(16)
         .shadow(color: Color.black.opacity(0.2), radius: 14, x: 0, y: 4)
+        .sheet(item: $explainedItem) { item in
+            ItemExplanationSheet(
+                item: item,
+                onRevealInFinder: { viewModel.revealInFinder(url: item.path) },
+                onDismiss: { explainedItem = nil }
+            )
+        }
     }
     
     // MARK: - Header Titles
     private var headerTitles: some View {
         let isID = languageManager.language == .indonesian
         return VStack(alignment: .leading, spacing: 2) {
-            Text(isID ? "Item Rekomendasi Pembersihan" : "Recommended Cleanup Items")
+            Text(isID ? "Item yang Ditemukan" : "Found Items")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(Color.mcOnSurface)
-            Text(isID ? "Ditinjau dan dapat dilepaskan instan tanpa mengganggu kestabilan macOS." : "Reviewed and can be safely reclaimed without affecting macOS stability.")
+            Text(isID ? "Tutup aplikasinya dulu sebelum membersihkan cache-nya." : "Quit an app before cleaning its cache.")
                 .font(.system(size: 12))
                 .foregroundColor(Color.mcOnSurfaceVariant)
+            if isFiltering {
+                Button(action: {
+                    viewModel.selectedCategoryFilter = nil
+                    viewModel.searchText = ""
+                }) {
+                    Label(isID ? "Hapus filter" : "Clear filter", systemImage: "xmark.circle.fill")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(Color.mcCyan)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
         }
     }
     
@@ -148,6 +161,7 @@ struct FileInspectionTableView: View {
                 let selectLabel = selection.isAllRecommendedSelected(from: viewModel.categoryItems) ? (isID ? "Batal Pilih" : "Deselect") : (isID ? "Pilih Rekomendasi" : "Select Recommended")
                 Text(selectLabel)
                     .font(.system(size: 11, weight: .medium))
+                    .fixedSize()
                     .foregroundColor(Color.mcOnSurface)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -219,6 +233,7 @@ struct FileInspectionTableView: View {
                 .cornerRadius(8)
             }
             .menuStyle(.borderlessButton)
+            .fixedSize()
             
             // Sort Picker
             Menu {
@@ -245,74 +260,68 @@ struct FileInspectionTableView: View {
                 .cornerRadius(8)
             }
             .menuStyle(.borderlessButton)
+            .fixedSize()
         }
     }
     
-    // MARK: - Table Column Header
-    private var tableHeaderView: some View {
-        HStack(spacing: 12) {
-            // Master Checkbox
+    // MARK: - Group Section
+    private func groupSection(_ group: ItemGroup) -> some View {
+        let language = languageManager.language
+        let isOpen = isFiltering || expandedGroups.contains(group.kind)
+        let accent: Color = group.kind == .ready ? Color.mcEmerald : (group.kind == .decide ? Color.mcViolet : Color.mcOutline)
+        
+        return VStack(spacing: 0) {
             Button(action: {
-                let eligible = allDisplayItems.filter { $0.isEligibleForCleanup }
-                selection.toggleSelectAll(in: eligible)
-                onSelectionChanged?()
+                guard !isFiltering else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if expandedGroups.contains(group.kind) { expandedGroups.remove(group.kind) } else { expandedGroups.insert(group.kind) }
+                }
             }) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(areAllVisibleSelected ? Color.mcCyan : Color.mcSurfaceHigh)
-                        .frame(width: 16, height: 16)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4)
-                                .stroke(areAllVisibleSelected ? Color.mcCyan : Color.mcOutlineVariant, lineWidth: 1)
-                        )
-                    if areAllVisibleSelected {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(Color.mcSurfaceLowest)
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Color.mcOnSurfaceVariant)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .opacity(isFiltering ? 0 : 1)
+                    Circle().fill(accent).frame(width: 8, height: 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(group.kind.title(for: language)) (\(group.items.count))")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Color.mcOnSurface)
+                        Text(group.kind.subtitle(for: language))
+                            .font(.system(size: 11))
+                            .foregroundColor(Color.mcOnSurfaceVariant)
+                    }
+                    Spacer()
+                    Text(ByteFormatter.string(from: group.totalBytes))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color.mcOnSurface)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.mcSurfaceHigh.opacity(0.35))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            
+            if isOpen {
+                LazyVStack(spacing: 0) {
+                    ForEach(group.items) { item in
+                        tableRow(for: item)
+                        Divider().background(Color.mcOutlineVariant.opacity(0.15))
                     }
                 }
             }
-            .buttonStyle(.plain)
-            .frame(width: 24, alignment: .center)
-            
-            let isID = languageManager.language == .indonesian
-            Text(isID ? "NAMA BERKAS / KOMPONEN" : "FILE NAME / COMPONENT")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            
-            Text(isID ? "DIREKTORI SISTEM" : "SYSTEM DIRECTORY")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .frame(maxWidth: 220, alignment: .leading)
-            
-            Text(isID ? "TINGKAT KEAMANAN" : "SAFETY LEVEL")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .frame(width: 140, alignment: .leading)
-            
-            Text(isID ? "UKURAN" : "SIZE")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .frame(width: 80, alignment: .trailing)
-            
-            Text(isID ? "AKSI" : "ACTION")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .frame(width: 44, alignment: .center)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(Color.mcSurfaceHigh.opacity(0.4))
     }
     
-    // MARK: - Table Row View
+    // MARK: - Table Row View (one line; details on hover and behind ⓘ)
     private func tableRow(for item: ScanResultItem) -> some View {
         let isSelected = selection.isSelected(item)
         let isHovered = hoveredItemId == item.id
+        let isID = languageManager.language == .indonesian
         
-        return HStack(spacing: 12) {
-            // Row Checkbox
+        return HStack(spacing: 10) {
             Button(action: {
                 selection.toggle(item)
                 onSelectionChanged?()
@@ -323,7 +332,7 @@ struct FileInspectionTableView: View {
                         .frame(width: 16, height: 16)
                         .overlay(
                             RoundedRectangle(cornerRadius: 4)
-                                .stroke(isSelected ? Color.mcCyan : Color.mcOutlineVariant, lineWidth: 1)
+                                .stroke(isSelected ? Color.mcCyan : Color.mcOutline.opacity(0.6), lineWidth: 1)
                         )
                     if isSelected {
                         Image(systemName: "checkmark")
@@ -333,75 +342,65 @@ struct FileInspectionTableView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isID ? "Pilih \(item.name)" : "Select \(item.name)")
             .disabled(!item.isEligibleForCleanup)
-            .frame(width: 24, alignment: .center)
+            .opacity(item.isEligibleForCleanup ? 1 : 0)
+            .frame(width: 22)
             
-            // Name & Icon
-            HStack(spacing: 9) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.mcSurfaceHigh)
-                        .frame(width: 30, height: 30)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.mcOutlineVariant.opacity(0.2), lineWidth: 1)
-                        )
-                    Image(systemName: iconForItem(item))
-                        .font(.system(size: 14))
-                        .foregroundColor(colorForItem(item))
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(Color.mcOnSurface)
-                        .lineLimit(1)
-                    
-                    Text(item.humanExplanationText(for: languageManager.language))
-                        .font(.system(size: 10))
-                        .foregroundColor(Color.mcOutline)
-                        .lineLimit(1)
-                }
+            Image(systemName: iconForItem(item))
+                .font(.system(size: 13))
+                .foregroundColor(colorForItem(item))
+                .frame(width: 20)
+            
+            HStack(spacing: 10) {
+                Text(item.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Color.mcOnSurface)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Text(abbreviatedPath(item.path.path))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(Color.mcOnSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             
-            // Directory Path (Tilde abbreviated)
-            Text(abbreviatedPath(item.path.path))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundColor(Color.mcOutline)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 220, alignment: .leading)
-            
-            // Security Level Badge
             securityBadge(for: item)
                 .frame(width: 140, alignment: .leading)
             
-            // Size
             Text(ByteFormatter.string(from: item.size))
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .foregroundColor(Color.mcOnSurface)
                 .frame(width: 80, alignment: .trailing)
             
-            // Action (Reveal in Finder)
-            let isID = languageManager.language == .indonesian
-            Button(action: {
-                viewModel.revealInFinder(url: item.path)
-            }) {
-                Image(systemName: "arrow.up.forward.app")
-                    .font(.system(size: 12))
-                    .foregroundColor(Color.mcOutline)
-                    .padding(5)
-                    .background(isHovered ? Color.mcSurfaceHighest : Color.clear)
-                    .cornerRadius(6)
+            HStack(spacing: 2) {
+                Button(action: { explainedItem = item }) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 13))
+                        .foregroundColor(Color.mcCyan)
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+                .help(isID ? "Apa ini?" : "What is this?")
+                .accessibilityLabel(isID ? "Penjelasan \(item.name)" : "About \(item.name)")
+                
+                Button(action: { viewModel.revealInFinder(url: item.path) }) {
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.system(size: 13))
+                        .foregroundColor(Color.mcOnSurfaceVariant)
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+                .help(isID ? "Buka di Finder" : "Reveal in Finder")
+                .accessibilityLabel(isID ? "Buka \(item.name) di Finder" : "Reveal \(item.name) in Finder")
             }
-            .buttonStyle(.plain)
-            .help(isID ? "Buka di Finder" : "Reveal in Finder")
-            .frame(width: 44, alignment: .center)
+            .frame(width: 56)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.vertical, 7)
         .background(isSelected ? Color.mcCyan.opacity(0.06) : (isHovered ? Color.mcSurfaceHigh.opacity(0.3) : Color.clear))
+        .contentShape(Rectangle())
         .onHover { hovering in
             hoveredItemId = hovering ? item.id : nil
         }
@@ -409,65 +408,26 @@ struct FileInspectionTableView: View {
     
     // MARK: - Security Badge Subview
     private func securityBadge(for item: ScanResultItem) -> some View {
-        let isID = languageManager.language == .indonesian
-        if item.isEligibleForCleanup {
-            return AnyView(
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.mcEmerald)
-                        .frame(width: 6, height: 6)
-                    Text(isID ? "Aman (Rekomendasi)" : "Safe (Recommended)")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(Color.mcEmerald)
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.mcEmerald.opacity(0.12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.mcEmerald.opacity(0.25), lineWidth: 1)
-                )
-                .cornerRadius(10)
-            )
-        } else if item.category == .developerData {
-            return AnyView(
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.mcViolet)
-                        .frame(width: 6, height: 6)
-                    Text(isID ? "Periksa Ulang" : "Review Carefully")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(Color.mcViolet)
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.mcVioletContainer.opacity(0.2))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.mcViolet.opacity(0.25), lineWidth: 1)
-                )
-                .cornerRadius(10)
-            )
-        } else {
-            return AnyView(
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.mcOutline)
-                        .frame(width: 6, height: 6)
-                    Text(isID ? "Arsip Lama" : "Old Archive")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(Color.mcOutline)
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.mcSurfaceHighest)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.mcOutlineVariant.opacity(0.25), lineWidth: 1)
-                )
-                .cornerRadius(10)
-            )
+        let level = item.safetyLevel
+        let color: Color
+        switch level {
+        case .recommended: color = Color.mcEmerald
+        case .needsReview: color = Color.mcViolet
+        case .protected: color = Color.mcCoral
+        case .unverified, .personalFile: color = Color.mcOutline
         }
+        return HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 6, height: 6)
+            Text(level.label(for: languageManager.language))
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundColor(color)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.12))
+        .cornerRadius(10)
     }
     
     // MARK: - Helpers
@@ -499,16 +459,25 @@ struct FileInspectionTableView: View {
     
     private var emptyItemsPlaceholder: some View {
         let isID = languageManager.language == .indonesian
+        let icon: String
+        let title: String
+        if viewModel.scanSummary == nil {
+            icon = "magnifyingglass"
+            title = isID ? "Belum dipindai" : "Not scanned yet"
+        } else if !viewModel.searchText.isEmpty || viewModel.selectedCategoryFilter != nil {
+            icon = "line.3.horizontal.decrease.circle"
+            title = isID ? "Tidak ada item yang cocok dengan filter" : "No items match this filter"
+        } else {
+            icon = "tray"
+            title = isID ? "Pemindaian tidak menemukan item" : "The scan found no items"
+        }
         return VStack(spacing: 8) {
-            Image(systemName: "checkmark.shield.fill")
+            Image(systemName: icon)
                 .font(.system(size: 28))
-                .foregroundColor(Color.mcEmerald)
-            Text(isID ? "Tidak ada berkas yang cocok dengan filter" : "No files matching current filter")
+                .foregroundColor(Color.mcOutline)
+            Text(title)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Color.mcOnSurface)
-            Text(isID ? "Semua sistem optimal dan tidak ada item tersisa." : "System is optimal and no remaining items found.")
-                .font(.system(size: 11))
-                .foregroundColor(Color.mcOutline)
         }
         .frame(maxWidth: .infinity, minHeight: 120)
         .padding(20)

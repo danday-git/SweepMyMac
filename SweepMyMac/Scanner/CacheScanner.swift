@@ -8,16 +8,19 @@ actor DefaultCacheScanner: CacheScanner {
     
     private let registry: CacheRuleRegistering
     private let sizeCalculator: FileSizeCalculating
+    private let homeDirectory: URL
     
     init(registry: CacheRuleRegistering = DefaultCacheRuleRegistry(),
-         sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator()) {
+         sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator(),
+         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.registry = registry
         self.sizeCalculator = sizeCalculator
+        self.homeDirectory = homeDirectory
     }
     
     func scanCaches() async throws -> [ScanResultItem] {
         let fileManager = FileManager.default
-        let cachesDir = fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
+        let cachesDir = homeDirectory.appendingPathComponent("Library/Caches")
         
         guard let contents = try? fileManager.contentsOfDirectory(
             at: cachesDir,
@@ -30,16 +33,30 @@ actor DefaultCacheScanner: CacheScanner {
         let rules = registry.allRules()
         var items: [ScanResultItem] = []
         
-        for folderURL in contents {
+        // "Google" is shared by several products, so each is listed on its own.
+        // Android Studio's folders are left to the developer data scanner.
+        var folders: [(url: URL, name: String)] = []
+        for url in contents {
+            guard url.lastPathComponent == "Google",
+                  (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true else {
+                folders.append((url, url.lastPathComponent))
+                continue
+            }
+            let children = (try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            for child in children where !child.lastPathComponent.hasPrefix("AndroidStudio") {
+                folders.append((child, "Google/\(child.lastPathComponent)"))
+            }
+        }
+        
+        for (folderURL, folderName) in folders {
             try Task.checkCancellation()
-            let folderName = folderURL.lastPathComponent
             
             // Skip protected/system paths and symlinks
             let resValues = try? folderURL.resourceValues(forKeys: [.isSymbolicLinkKey])
             if resValues?.isSymbolicLink == true {
                 continue
             }
-            if ProtectedPaths.isProtected(url: folderURL) || folderName.lowercased().hasPrefix("com.apple.") {
+            if ProtectedPaths.isProtected(url: folderURL, homeDirectory: homeDirectory) || folderName.lowercased().hasPrefix("com.apple.") {
                 continue
             }
             

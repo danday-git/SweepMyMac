@@ -95,11 +95,18 @@ actor DefaultScanCoordinator: ScanCoordinating {
             return buildScanResult(startTime: startTime, results: categoryResults, warnings: warnings, isPartial: true, breakdown: nil, topConsumers: [])
         }
         
+        progress("Scanning caches, developer data & large items concurrently...")
+        stageProgress?(.caches, .inProgress)
+        stageProgress?(.developerData, .inProgress)
+        stageProgress?(.largeFiles, .inProgress)
+        stageProgress?(.storageBreakdown, .inProgress)
+        
         // 2. Concurrent Caches, Developer Data, and Large Items Scan
         async let cachesTask: Result<[ScanResultItem], Error> = {
             do {
                 try Task.checkCancellation()
                 let items = try await self.cacheScanner.scanCaches()
+                stageProgress?(.caches, .completed)
                 return .success(items)
             } catch {
                 return .failure(error)
@@ -110,6 +117,7 @@ actor DefaultScanCoordinator: ScanCoordinating {
             do {
                 try Task.checkCancellation()
                 let items = try await self.developerScanner.scanDeveloperData()
+                stageProgress?(.developerData, .completed)
                 return .success(items)
             } catch {
                 return .failure(error)
@@ -120,6 +128,7 @@ actor DefaultScanCoordinator: ScanCoordinating {
             do {
                 try Task.checkCancellation()
                 let items = try await self.largeItemScanner.scanLargeItems(threshold: threshold)
+                stageProgress?(.largeFiles, .completed)
                 return .success(items)
             } catch {
                 return .failure(error)
@@ -127,20 +136,16 @@ actor DefaultScanCoordinator: ScanCoordinating {
         }()
         
         async let explorerTask: (StorageBreakdown, [TopSpaceConsumer]) = {
-            await self.largeItemScanner.discoverStorageBreakdown(usedSpace: usedSpace)
+            let result = await self.largeItemScanner.discoverStorageBreakdown(usedSpace: usedSpace)
+            stageProgress?(.storageBreakdown, .completed)
+            return result
         }()
-        
-        progress("Scanning caches, developer data & large items concurrently...")
-        stageProgress?(.caches, .inProgress)
-        stageProgress?(.developerData, .inProgress)
-        stageProgress?(.largeFiles, .inProgress)
         
         let (cachesResult, developerResult, largeResult, (breakdown, topConsumers)) = await (cachesTask, developerTask, largeItemsTask, explorerTask)
         
         switch cachesResult {
         case .success(let items):
             categoryResults[.caches] = items
-            stageProgress?(.caches, .completed)
         case .failure(let error):
             if error is CancellationError {
                 warnings.append(.scanCancelled)
@@ -156,7 +161,6 @@ actor DefaultScanCoordinator: ScanCoordinating {
         switch developerResult {
         case .success(let items):
             categoryResults[.developerData] = items
-            stageProgress?(.developerData, .completed)
         case .failure(let error):
             if error is CancellationError {
                 warnings.append(.scanCancelled)
@@ -172,7 +176,6 @@ actor DefaultScanCoordinator: ScanCoordinating {
         switch largeResult {
         case .success(let items):
             categoryResults[.largeFiles] = items
-            stageProgress?(.largeFiles, .completed)
         case .failure(let error):
             if error is CancellationError {
                 warnings.append(.scanCancelled)
@@ -206,7 +209,8 @@ actor DefaultScanCoordinator: ScanCoordinating {
         var seenIdentities = Set<FilesystemIdentity>()
         var deduplicatedResults: [CleanupCategory: [ScanResultItem]] = [:]
         
-        let priorityCategories: [CleanupCategory] = [.appLeftovers, .caches, .developerData, .largeFiles]
+        // Developer rules are more specific than the generic ~/Library/Caches sweep, so they claim a folder first.
+        let priorityCategories: [CleanupCategory] = [.appLeftovers, .developerData, .caches, .largeFiles]
         
         for category in priorityCategories {
             let items = results[category] ?? []

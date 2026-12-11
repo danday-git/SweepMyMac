@@ -12,11 +12,11 @@ enum CleanupCategory: String, CaseIterable, Identifiable, Hashable, Sendable {
         switch (self, language) {
         case (.appLeftovers, .indonesian): return "Sisa Aplikasi"
         case (.appLeftovers, .english): return "App Leftovers"
-        case (.caches, .indonesian): return "Cache Sistem"
-        case (.caches, .english): return "System Caches"
+        case (.caches, .indonesian): return "Cache Aplikasi"
+        case (.caches, .english): return "App Caches"
         case (.developerData, .indonesian): return "Data Pengembang"
         case (.developerData, .english): return "Developer Data"
-        case (.largeFiles, .indonesian): return "Berkas & Arsip Besar"
+        case (.largeFiles, .indonesian): return "Berkas Besar"
         case (.largeFiles, .english): return "Large Files"
         }
     }

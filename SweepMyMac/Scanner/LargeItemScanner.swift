@@ -9,14 +9,25 @@ actor DefaultLargeItemScanner: LargeItemScanning {
     
     private let sizeCalculator: FileSizeCalculating
     private let fileManager = FileManager.default
+    private let homeDirectory: URL
+    private let applicationDirectories: [URL]
     
-    init(sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator()) {
+    init(
+        sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator(),
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        applicationDirectories: [URL]? = nil
+    ) {
         self.sizeCalculator = sizeCalculator
+        self.homeDirectory = homeDirectory
+        self.applicationDirectories = applicationDirectories ?? [
+            URL(fileURLWithPath: "/Applications"),
+            homeDirectory.appendingPathComponent("Applications")
+        ]
     }
     
     func scanLargeItems(threshold: LargeItemThreshold) async throws -> [ScanResultItem] {
         var items: [ScanResultItem] = []
-        let homeDir = fileManager.homeDirectoryForCurrentUser
+        let homeDir = homeDirectory
         let minBytes = threshold.minimumBytes
         
         let candidateDirs = [
@@ -61,12 +72,12 @@ actor DefaultLargeItemScanner: LargeItemScanning {
                 options: [.skipsHiddenFiles]
             ) else { continue }
             
-            for subdir in subdirs.prefix(25) {
+            for subdir in subdirs {
                 try Task.checkCancellation()
                 let values = try? subdir.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
                 if values?.isSymbolicLink == true || values?.isDirectory != true { continue }
                 
-                let size = await fastDirectorySize(at: subdir, maxFiles: 250)
+                let size = await sizeCalculator.size(of: subdir)
                 if size >= minBytes {
                     let item = createLargeItem(
                         for: subdir,
@@ -96,7 +107,7 @@ actor DefaultLargeItemScanner: LargeItemScanning {
         
         guard let contents = try? fileManager.contentsOfDirectory(
             at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .isPackageKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .isPackageKey],
             options: [.skipsHiddenFiles]
         ) else { return [] }
         
@@ -107,7 +118,7 @@ actor DefaultLargeItemScanner: LargeItemScanning {
                 .isSymbolicLinkKey,
                 .isRegularFileKey,
                 .isDirectoryKey,
-                .fileSizeKey,
+                .totalFileAllocatedSizeKey,
                 .isPackageKey
             ])
             
@@ -116,14 +127,14 @@ actor DefaultLargeItemScanner: LargeItemScanning {
             
             // Skip packages (.app, etc.) from deep scanning; treat package as a unit if huge
             if resValues?.isPackage == true {
-                let size = await fastDirectorySize(at: fileURL, maxFiles: 100)
+                let size = await sizeCalculator.size(of: fileURL)
                 if size >= minBytes {
                     found.append(createLargeItem(for: fileURL, size: size, isDirectory: true, thresholdName: thresholdName))
                 }
                 continue
             }
             
-            if resValues?.isRegularFile == true, let fileSize = resValues?.fileSize {
+            if resValues?.isRegularFile == true, let fileSize = resValues?.totalFileAllocatedSize {
                 let size = Int64(fileSize)
                 if size >= minBytes {
                     found.append(createLargeItem(for: fileURL, size: size, isDirectory: false, thresholdName: thresholdName))
@@ -148,11 +159,9 @@ actor DefaultLargeItemScanner: LargeItemScanning {
                 
                 // If top-level user folder itself is huge and none of its sub-items were already added
                 if currentDepth == 1 {
-                    let folderSize = await fastDirectorySize(at: fileURL, maxFiles: 200)
+                    let folderSize = await sizeCalculator.size(of: fileURL)
                     if folderSize >= minBytes {
-                        let subPaths = Set(found.map { $0.path.path })
-                        let hasSubFile = subPaths.contains { $0.hasPrefix(fileURL.path) }
-                        if !hasSubFile {
+                        if !Self.contains(fileURL, anyOf: found.map { $0.path.path }) {
                             found.append(createLargeItem(for: fileURL, size: folderSize, isDirectory: true, thresholdName: thresholdName))
                         }
                     }
@@ -161,6 +170,11 @@ actor DefaultLargeItemScanner: LargeItemScanning {
         }
         
         return found
+    }
+    
+    /// True when one of `paths` lies inside `folder` (not merely shares its name prefix).
+    static func contains(_ folder: URL, anyOf paths: [String]) -> Bool {
+        paths.contains { $0.hasPrefix(folder.path + "/") }
     }
     
     private func createLargeItem(
@@ -211,116 +225,62 @@ actor DefaultLargeItemScanner: LargeItemScanning {
         }
     }
     
+    /// Measures each group in full. Every byte is counted in at most one group; whatever
+    /// cannot be measured (macOS itself, restricted folders) is the remainder.
     func discoverStorageBreakdown(usedSpace: Int64) async -> (breakdown: StorageBreakdown, topConsumers: [TopSpaceConsumer]) {
-        let homeDir = fileManager.homeDirectoryForCurrentUser
+        let homeDir = homeDirectory
+        var consumers: [TopSpaceConsumer] = []
         
-        // 1. Calculate Applications size
-        let appDirs = [
-            URL(fileURLWithPath: "/Applications"),
-            URL(fileURLWithPath: "/System/Applications"),
-            homeDir.appendingPathComponent("Applications")
-        ]
-        var appsBytes: Int64 = 0
-        for dir in appDirs {
-            appsBytes += await shallowDirectorySize(at: dir)
-        }
-        
-        // 2. Calculate User Files size
-        let userDirs = [
-            ("Downloads", homeDir.appendingPathComponent("Downloads")),
-            ("Documents", homeDir.appendingPathComponent("Documents")),
-            ("Desktop", homeDir.appendingPathComponent("Desktop")),
-            ("Movies", homeDir.appendingPathComponent("Movies")),
-            ("Pictures", homeDir.appendingPathComponent("Pictures")),
-            ("Music", homeDir.appendingPathComponent("Music"))
-        ]
-        var userFilesBytes: Int64 = 0
-        var consumerCandidates: [TopSpaceConsumer] = []
-        
-        for (label, dir) in userDirs {
-            let size = await fastDirectorySize(at: dir, maxFiles: 200)
-            userFilesBytes += size
-            if size > 500_000_000 { // > 500 MB
-                consumerCandidates.append(
-                    TopSpaceConsumer(
-                        name: label,
-                        path: dir,
-                        size: size,
-                        categoryDescription: "Your Files"
-                    )
-                )
-            }
-        }
-        
-        // 3. Calculate Caches size
-        let cachesDir = homeDir.appendingPathComponent("Library/Caches")
-        let cachesBytes = await fastDirectorySize(at: cachesDir, maxFiles: 200)
-        if cachesBytes > 500_000_000 {
-            consumerCandidates.append(
-                TopSpaceConsumer(
-                    name: "User Caches",
-                    path: cachesDir,
-                    size: cachesBytes,
-                    categoryDescription: "Caches"
-                )
-            )
-        }
-        
-        // 4. Calculate Developer Data size
-        let devDirs = [
-            ("Xcode DerivedData", homeDir.appendingPathComponent("Library/Developer/Xcode/DerivedData")),
-            ("Xcode Archives", homeDir.appendingPathComponent("Library/Developer/Xcode/Archives")),
-            ("Android SDK & Data", homeDir.appendingPathComponent(".android")),
-            ("Android Studio Caches", homeDir.appendingPathComponent("Library/Caches/Google")),
-            ("Gradle Caches", homeDir.appendingPathComponent(".gradle")),
-            ("npm Cache", homeDir.appendingPathComponent(".npm")),
-            ("Docker Data", homeDir.appendingPathComponent("Library/Containers/com.docker.docker")),
-            ("Colima VM", homeDir.appendingPathComponent(".colima"))
-        ]
-        var developerBytes: Int64 = 0
-        for (label, dir) in devDirs {
-            let size = await fastDirectorySize(at: dir, maxFiles: 200)
-            developerBytes += size
+        func measure(_ name: String, _ url: URL, _ group: String) async -> Int64 {
+            let size = await sizeCalculator.size(of: url)
             if size > 500_000_000 {
-                consumerCandidates.append(
-                    TopSpaceConsumer(
-                        name: label,
-                        path: dir,
-                        size: size,
-                        categoryDescription: "Developer Data"
-                    )
-                )
+                consumers.append(TopSpaceConsumer(name: name, path: url, size: size, categoryDescription: group))
             }
+            return size
         }
         
-        // 5. Calculate App Data size (Application Support, Containers)
-        let appSupportDir = homeDir.appendingPathComponent("Library/Application Support")
-        let containersDir = homeDir.appendingPathComponent("Library/Containers")
-        
-        let appSupportBytes = await shallowDirectorySize(at: appSupportDir)
-        let containersBytes = await shallowDirectorySize(at: containersDir)
-        let appDataBytes = appSupportBytes + containersBytes
-        
-        // Inspect top App Data subfolders
-        if let appSupportContents = try? fileManager.contentsOfDirectory(at: appSupportDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
-            for subURL in appSupportContents.prefix(10) {
-                let size = await fastDirectorySize(at: subURL, maxFiles: 150)
-                if size > 500_000_000 {
-                    consumerCandidates.append(
-                        TopSpaceConsumer(
-                            name: subURL.lastPathComponent,
-                            path: subURL,
-                            size: size,
-                            categoryDescription: "App Data"
-                        )
-                    )
-                }
-            }
+        var appsBytes: Int64 = 0
+        for dir in applicationDirectories {
+            appsBytes += await sizeCalculator.size(of: dir)
         }
         
-        // 6. System & Other
+        var userFilesBytes: Int64 = 0
+        for name in ["Downloads", "Documents", "Desktop", "Movies", "Pictures", "Music"] {
+            userFilesBytes += await measure(name, homeDir.appendingPathComponent(name), "Your Files")
+        }
+        
+        let googleCaches = homeDir.appendingPathComponent("Library/Caches/Google")
+        let androidStudioCaches = ((try? fileManager.contentsOfDirectory(atPath: googleCaches.path)) ?? [])
+            .filter { $0.hasPrefix("AndroidStudio") }
+            .map { ("Android Studio Caches", "Library/Caches/Google/\($0)") }
+        
+        let devDirs = [
+            ("Xcode DerivedData", "Library/Developer/Xcode/DerivedData"),
+            ("Xcode Archives", "Library/Developer/Xcode/Archives"),
+            ("Android SDK & Data", ".android"),
+            ("Gradle Caches", ".gradle"),
+            ("npm Cache", ".npm"),
+            ("Docker Data", "Library/Containers/com.docker.docker"),
+            ("Colima VM", ".colima")
+        ] + androidStudioCaches
+        var developerBytes: Int64 = 0
+        var developerInsideCaches: Int64 = 0
+        var developerInsideContainers: Int64 = 0
+        for (name, relativePath) in devDirs {
+            let size = await measure(name, homeDir.appendingPathComponent(relativePath), "Developer Data")
+            developerBytes += size
+            if relativePath.hasPrefix("Library/Caches/") { developerInsideCaches += size }
+            if relativePath.hasPrefix("Library/Containers/") { developerInsideContainers += size }
+        }
+        
+        let allCaches = await sizeCalculator.size(of: homeDir.appendingPathComponent("Library/Caches"))
+        let cachesBytes = max(0, allCaches - developerInsideCaches)
+        
+        let appSupportBytes = await sizeCalculator.size(of: homeDir.appendingPathComponent("Library/Application Support"))
+        let containersBytes = await sizeCalculator.size(of: homeDir.appendingPathComponent("Library/Containers"))
+        let appDataBytes = appSupportBytes + max(0, containersBytes - developerInsideContainers)
+        
         let accountedFor = appsBytes + userFilesBytes + appDataBytes + cachesBytes + developerBytes
-        let systemAndOtherBytes = max(0, usedSpace - accountedFor)
         
         let breakdown = StorageBreakdown(
             applicationsBytes: appsBytes,
@@ -328,73 +288,10 @@ actor DefaultLargeItemScanner: LargeItemScanning {
             appDataBytes: appDataBytes,
             cachesBytes: cachesBytes,
             developerDataBytes: developerBytes,
-            systemAndOtherBytes: systemAndOtherBytes,
+            systemAndOtherBytes: max(0, usedSpace - accountedFor),
             totalUsedBytes: usedSpace
         )
         
-        // Deduplicate and rank top consumers
-        let sortedConsumers = consumerCandidates
-            .sorted { $0.size > $1.size }
-            .prefix(8)
-        
-        return (breakdown, Array(sortedConsumers))
-    }
-    
-    private func fastDirectorySize(at url: URL, maxFiles: Int = 200) async -> Int64 {
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
-        if !isDir.boolValue {
-            if let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isSymbolicLinkKey]),
-               values.isSymbolicLink != true, let size = values.fileSize {
-                return Int64(size)
-            }
-            return 0
-        }
-        
-        guard let enumerator = fileManager.enumerator(
-            at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
-            options: [.skipsPackageDescendants, .skipsHiddenFiles]
-        ) else { return 0 }
-        
-        var totalSize: Int64 = 0
-        var count = 0
-        while let file = enumerator.nextObject() as? URL {
-            if Task.isCancelled { break }
-            count += 1
-            if count > maxFiles { break }
-            if enumerator.level > 2 {
-                enumerator.skipDescendants()
-                continue
-            }
-            if let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-               values.isSymbolicLink != true, values.isRegularFile == true, let size = values.fileSize {
-                totalSize += Int64(size)
-            }
-        }
-        return totalSize
-    }
-    
-    private func shallowDirectorySize(at dir: URL) async -> Int64 {
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-        
-        var total: Int64 = 0
-        var count = 0
-        for item in contents {
-            if Task.isCancelled { break }
-            count += 1
-            if count > 25 { break }
-            if let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-               values.isRegularFile == true, let size = values.fileSize {
-                total += Int64(size)
-            } else {
-                total += await fastDirectorySize(at: item, maxFiles: 60)
-            }
-        }
-        return total
+        return (breakdown, Array(consumers.sorted { $0.size > $1.size }.prefix(8)))
     }
 }

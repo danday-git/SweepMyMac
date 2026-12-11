@@ -8,6 +8,13 @@ enum AppDataLocation: Hashable, Sendable {
     case preferences(relativePath: String)
     case logs(relativePath: String)
     
+    var isDisposable: Bool {
+        switch self {
+        case .caches, .logs: return true
+        case .applicationSupport, .containers, .groupContainers, .preferences: return false
+        }
+    }
+    
     func resolvedURL(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         let libraryDir = homeDirectory.appendingPathComponent("Library")
         switch self {

@@ -54,6 +54,7 @@ class DashboardViewModel: ObservableObject {
     @Published var selectedThreshold: LargeItemThreshold = .allLarge
     @Published var storageBreakdown: StorageBreakdown?
     @Published var topSpaceConsumers: [TopSpaceConsumer] = []
+    @Published var colimaProfiles: [ColimaProfile] = []
     
     // Filtering & Sorting & Search
     @Published var selectedSort: SortOption = .largestFirst
@@ -163,20 +164,16 @@ class DashboardViewModel: ObservableObject {
                 }
             )
             
+            // cancelScan() already reset the state. Touching it here would clobber a newer scan.
+            guard !Task.isCancelled else { return }
+            
             self.timerTask?.cancel()
             self.timerTask = nil
             
-            guard !Task.isCancelled else {
-                self.isScanning = false
-                self.currentScanningStatus = "Scan cancelled"
-                for stage in ScanStage.allCases {
-                    if self.scanStages[stage] == .inProgress || self.scanStages[stage] == .pending {
-                        self.scanStages[stage] = .skipped
-                    }
-                }
-                return
-            }
+            let colima = await ColimaInspector().profiles()
+            guard !Task.isCancelled else { return }
             
+            self.colimaProfiles = colima
             self.categoryItems = results
             self.scanSummary = scanRes
             self.storageBreakdown = scanRes.storageBreakdown
@@ -221,6 +218,9 @@ class DashboardViewModel: ObservableObject {
     
     func localizedScanningStatus(for language: AppLanguage) -> String {
         let status = currentScanningStatus
+        if status.contains("concurrently") {
+            return language == .indonesian ? "Mengukur cache, data developer, dan file besar..." : "Measuring caches, developer data and large files..."
+        }
         guard language == .indonesian else { return status }
         if status.contains("Reading disk capacity") { return "Membaca kapasitas disk..." }
         if status.contains("Analyzing storage") { return "Menganalisis penyimpanan..." }
@@ -344,9 +344,12 @@ class DashboardViewModel: ObservableObject {
         let successfulIDs = Set(results.filter { $0.status == .moved }.map { $0.sourceItem.id })
         let movedItems = plan.items.filter { successfulIDs.contains($0.id) }
         
+        let vanishedIDs = Set(results.filter { $0.status == .disappeared }.map { $0.sourceItem.id })
+        selection.deselectAll(in: plan.items.filter { vanishedIDs.contains($0.id) })
+        
         var newCategoryItems = self.categoryItems
         for (category, items) in newCategoryItems {
-            newCategoryItems[category] = items.filter { !successfulIDs.contains($0.id) }
+            newCategoryItems[category] = items.filter { !successfulIDs.contains($0.id) && !vanishedIDs.contains($0.id) }
         }
         self.categoryItems = newCategoryItems
         
@@ -357,6 +360,10 @@ class DashboardViewModel: ObservableObject {
         let failureCount = results.filter { $0.status != .moved }.count
         
         if successCount > 0 {
+            // The per-group sizes were measured before the files moved. Drop them instead of showing stale numbers.
+            storageBreakdown = nil
+            topSpaceConsumers = []
+            
             let entry = CleanupHistoryEntry(id: UUID(), date: Date(), itemCount: successCount, totalBytesMoved: bytesMoved)
             await historyManager.saveEntry(entry)
             await loadHistory()

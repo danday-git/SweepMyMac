@@ -13,11 +13,14 @@ actor DefaultAppLeftoverDetector: AppLeftoverDetecting {
     
     private let registry: AppCleanupRegistering
     private let sizeCalculator: FileSizeCalculating
+    private let homeDirectory: URL
     
     init(registry: AppCleanupRegistering = AppCleanupRegistry(),
-         sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator()) {
+         sizeCalculator: FileSizeCalculating = DefaultFileSizeCalculator(),
+         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.registry = registry
         self.sizeCalculator = sizeCalculator
+        self.homeDirectory = homeDirectory
     }
     
     func detectLeftovers(installedApplications: [InstalledApplication]) async throws -> [ScanResultItem] {
@@ -45,7 +48,7 @@ actor DefaultAppLeftoverDetector: AppLeftoverDetecting {
             
             // App is NOT installed. Check its known paths.
             for location in rule.knownPaths {
-                let url = location.resolvedURL()
+                let url = location.resolvedURL(homeDirectory: homeDirectory)
                 let normalizedPath = url.standardizedFileURL.path
                 
                 // Avoid checking duplicate paths across multiple rules or aliases
@@ -54,12 +57,12 @@ actor DefaultAppLeftoverDetector: AppLeftoverDetecting {
                 }
                 
                 // Safety check: ensure not protected
-                if ProtectedPaths.isProtected(url: url) {
+                if ProtectedPaths.isProtected(url: url, homeDirectory: homeDirectory) {
                     continue
                 }
                 
                 // Ensure it is strictly contained within the home directory
-                if !ProtectedPaths.isContained(child: url, parent: fileManager.homeDirectoryForCurrentUser) {
+                if !ProtectedPaths.isContained(child: url, parent: homeDirectory) {
                     continue
                 }
                 
@@ -76,7 +79,9 @@ actor DefaultAppLeftoverDetector: AppLeftoverDetecting {
                             category: .appLeftovers,
                             status: .knownLeftover,
                             ownerApplication: rule.applicationName,
-                            explanation: "Aplikasi '\(rule.applicationName)' tidak ditemukan di Mac ini (sudah di-uninstall). File sisa (leftover) ini aman untuk dipindahkan ke Trash guna menghemat ruang penyimpanan."
+                            explanation: "Aplikasi '\(rule.applicationName)' tidak ditemukan di Mac ini.",
+                            // Caches and logs are disposable. App data and settings may hold things the user wants back.
+                            confidence: location.isDisposable ? nil : .medium
                         )
                         leftoverItems.append(item)
                     }

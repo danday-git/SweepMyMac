@@ -20,6 +20,16 @@ actor DefaultDeveloperDataScanner: DeveloperDataScanning {
         self.sizeCalculator = sizeCalculator
     }
     
+    /// Resolves a trailing "*" to the matching folders, with the part the "*" stood for.
+    private func expand(_ relativePath: String) -> [(path: String, version: String?)] {
+        guard relativePath.hasSuffix("*") else { return [(relativePath, nil)] }
+        let pattern = String(relativePath.dropLast()) as NSString
+        let parent = pattern.deletingLastPathComponent
+        let prefix = pattern.lastPathComponent
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: homeDirectory.appendingPathComponent(parent).path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) }.sorted().map { ("\(parent)/\($0)", String($0.dropFirst(prefix.count))) }
+    }
+    
     func scanDeveloperData() async throws -> [ScanResultItem] {
         var items: [ScanResultItem] = []
         let fileManager = FileManager.default
@@ -28,7 +38,9 @@ actor DefaultDeveloperDataScanner: DeveloperDataScanning {
         for rule in rules {
             try Task.checkCancellation()
             
-            for relPath in rule.relativePaths {
+            // Plain paths are alternatives (first match wins); wildcard rules report every match.
+            let hasWildcard = rule.relativePaths.contains { $0.hasSuffix("*") }
+            for (relPath, version) in rule.relativePaths.flatMap(expand) {
                 let targetURL = homeDirectory.appendingPathComponent(relPath).standardizedFileURL
                 
                 // 1. Check path containment
@@ -73,7 +85,7 @@ actor DefaultDeveloperDataScanner: DeveloperDataScanning {
                 """
                 
                 let item = ScanResultItem(
-                    name: rule.name,
+                    name: version.map { "\(rule.name) (\($0))" } ?? rule.name,
                     path: targetURL,
                     size: size,
                     category: .developerData,
@@ -86,8 +98,7 @@ actor DefaultDeveloperDataScanner: DeveloperDataScanning {
                 )
                 
                 items.append(item)
-                // Stop at first matching path for this rule
-                break
+                if !hasWildcard { break }
             }
         }
         

@@ -21,7 +21,7 @@ struct ItemExplanationSheet: View {
                         .font(.headline)
                         .fontWeight(.bold)
                     
-                    Text(item.confidenceTier.badgeLabel(for: languageManager.language))
+                    Text(item.safetyLevel.label(for: languageManager.language))
                         .font(.caption)
                         .fontWeight(.semibold)
                         .padding(.horizontal, 6)
@@ -112,7 +112,7 @@ struct ItemExplanationSheet: View {
                     .font(.caption)
                     .padding(.top, 1)
                 
-                Text(isID ? "Jaminan Keamanan: SweepMyMac tidak pernah menghapus berkas secara permanen. Semua pembersihan yang disetujui hanya memindahkan berkas ke macOS Trash, yang dapat ditinjau atau dipulihkan kembali." : "Safety Guarantee: SweepMyMac never permanently deletes files. All approved cleanups only move files to macOS Trash, which can be reviewed or restored at any time.")
+                Text(isID ? "Jaminan Keamanan: SweepMyMac tidak pernah menghapus berkas secara permanen. Semua pembersihan yang disetujui hanya memindahkan berkas ke macOS Trash, yang bisa dipulihkan selama Tempat Sampah belum dikosongkan." : "Safety Guarantee: SweepMyMac never permanently deletes files. All approved cleanups only move files to the Trash, where they can be restored until you empty it.")
                     .font(.caption2)
                     .foregroundColor(Color.mcOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -134,5 +134,6 @@ struct ItemExplanationSheet: View {
         }
         .padding(24)
         .frame(width: 460)
+        .background(Color.mcSurfaceContainer)
     }
 }

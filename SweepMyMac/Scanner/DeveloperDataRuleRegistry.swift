@@ -139,7 +139,8 @@ struct DeveloperDataRuleRegistry: DeveloperDataRuleRegistering {
                 id: "androidstudio.cache",
                 name: "Android Studio Cache",
                 type: .androidBuildCache,
-                relativePaths: ["Library/Caches/Google", ".android/build-cache"],
+                // ~/Library/Caches/Google also holds Chrome, so only the Android Studio folders match.
+                relativePaths: ["Library/Caches/Google/AndroidStudio*", ".android/build-cache"],
                 confidence: .medium,
                 isRegenerable: true,
                 isSelectableByDefault: false,

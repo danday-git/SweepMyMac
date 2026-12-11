@@ -1,13 +1,16 @@
 import SwiftUI
 
 struct DashboardView: View {
-    @StateObject private var viewModel = DashboardViewModel()
+    @StateObject private var viewModel: DashboardViewModel
     @StateObject private var languageManager = LanguageManager.shared
     @AppStorage("isDarkMode") private var isDarkMode: Bool = true
-    @State private var showingRecommendationModal = false
     @State private var showingDirectReview = false
-    @State private var recommendedCount = 0
-    @State private var recommendedBytes: Int64 = 0
+    @State private var showColimaDetails = false
+    
+    @MainActor
+    init(viewModel: DashboardViewModel? = nil) {
+        _viewModel = StateObject(wrappedValue: viewModel ?? DashboardViewModel())
+    }
     
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -39,29 +42,54 @@ struct DashboardView: View {
                 Divider()
                     .background(Color.mcOutlineVariant.opacity(0.25))
                 
+                ScrollViewReader { scroller in
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(spacing: 18) {
                         commonBanners
+                        
+                        if viewModel.isScanning {
+                            ScanProgressView(viewModel: viewModel)
+                        }
                         
                         if let summary = viewModel.summary {
                             // 1. Hero Storage Visualizer Card
                             StorageHeroHeaderView(
                                 summary: summary,
                                 breakdown: viewModel.storageBreakdown,
-                                reclaimableBytes: viewModel.totalPotentialReclaimable
+                                isScanning: viewModel.isScanning
                             )
                             
-                            // 2. 4-Column Category Cards Grid
-                            categoryCardsGrid
-                            
-                            // 3. Interactive Clean Detail List & Inspection Table
-                            FileInspectionTableView(
-                                viewModel: viewModel,
-                                selection: viewModel.selection,
-                                onSelectionChanged: {
-                                    viewModel.recalculateReclaimable()
+                            if viewModel.scanSummary != nil && !viewModel.isScanning {
+                                let opportunities = SpaceOpportunity.find(items: viewModel.categoryItems, colima: viewModel.colimaProfiles)
+                                if !opportunities.isEmpty {
+                                    SpaceOpportunitiesView(opportunities: opportunities) { opportunity in
+                                        open(opportunity, scroller: scroller)
+                                    }
                                 }
-                            )
+                            }
+                            
+                            if viewModel.scanSummary == nil {
+                                // Before the first scan there is nothing to list yet.
+                                if !viewModel.isScanning {
+                                    WelcomeStepsView()
+                                }
+                            } else {
+                                if !viewModel.colimaProfiles.isEmpty {
+                                    ColimaProfilesView(profiles: viewModel.colimaProfiles, isExpanded: $showColimaDetails)
+                                        .scrollAnchor(ScrollTarget.colima)
+                                }
+                                
+                                categoryCardsGrid
+                                    .scrollAnchor(ScrollTarget.items)
+                                
+                                FileInspectionTableView(
+                                    viewModel: viewModel,
+                                    selection: viewModel.selection,
+                                    onSelectionChanged: {
+                                        viewModel.recalculateReclaimable()
+                                    }
+                                )
+                            }
                         } else {
                             loadingStoragePlaceholder
                         }
@@ -71,6 +99,7 @@ struct DashboardView: View {
                     .padding(.bottom, 110) // Ample clearance for floating action dock
                     .frame(maxWidth: 1200)
                     .frame(maxWidth: .infinity)
+                }
                 }
             }
             
@@ -84,27 +113,43 @@ struct DashboardView: View {
         .onAppear {
             NSApp.appearance = NSAppearance(named: isDarkMode ? .darkAqua : .aqua)
         }
-        .sheet(isPresented: $showingRecommendationModal) {
-            RecommendationExplanationView(
-                count: recommendedCount,
-                bytes: recommendedBytes,
-                onConfirm: {
-                    viewModel.selection.selectRecommended(in: viewModel.categoryItems)
-                    viewModel.recalculateReclaimable()
-                    showingRecommendationModal = false
-                    showingDirectReview = true
-                },
-                onDismiss: {
-                    showingRecommendationModal = false
-                }
-            )
-        }
         .sheet(isPresented: $showingDirectReview) {
             ReviewCleanupView(
                 viewModel: viewModel,
                 selection: viewModel.selection,
                 isPresented: $showingDirectReview
             )
+        }
+    }
+    
+    private enum ScrollTarget { case colima, items }
+    
+    /// Lands a section a little below the top edge instead of flush against the header.
+    private static let belowTopEdge = UnitPoint(x: 0.5, y: 0.03)
+    
+    
+    private func open(_ opportunity: SpaceOpportunity, scroller: ScrollViewProxy) {
+        func show(_ category: CleanupCategory) {
+            viewModel.searchText = ""
+            viewModel.selectedCategoryFilter = category
+            withAnimation { scroller.scrollTo(ScrollTarget.items, anchor: Self.belowTopEdge) }
+        }
+        switch opportunity.kind {
+        case .safeCleanup:
+            viewModel.selection.selectRecommended(in: viewModel.categoryItems)
+            viewModel.recalculateReclaimable()
+            showingDirectReview = true
+        case .stoppedColima:
+            showColimaDetails = true
+            withAnimation { scroller.scrollTo(ScrollTarget.colima, anchor: Self.belowTopEdge) }
+        case .needsReview(let category):
+            show(category)
+        case .leftoverData:
+            show(.appLeftovers)
+        case .unrecognizedCaches:
+            show(.caches)
+        case .largeFiles:
+            show(.largeFiles)
         }
     }
     
@@ -130,22 +175,10 @@ struct DashboardView: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(Color.mcOnSurface)
                 
-                Text(languageManager.language == .indonesian ? "Kecerdasan Penyimpanan" : "Storage Intelligence")
+                Text(languageManager.language == .indonesian ? "Pembersih penyimpanan Mac" : "Mac storage cleaner")
                     .font(.system(size: 12))
                     .foregroundColor(Color.mcOutline)
                 
-                let totalSpaceStr = viewModel.summary?.totalSpace != nil ? " \(ByteFormatter.string(from: viewModel.summary!.totalSpace))" : ""
-                Text("APFS • Macintosh HD\(totalSpaceStr)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.mcSurfaceHigh.opacity(0.8))
-                    .foregroundColor(Color.mcOnSurfaceVariant)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color.mcOutlineVariant.opacity(0.2), lineWidth: 1)
-                    )
-                    .cornerRadius(12)
             }
             
             Spacer()
@@ -222,14 +255,13 @@ struct DashboardView: View {
     // MARK: - 4-Column Category Cards Grid
     private var categoryCardsGrid: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 160, maximum: .infinity), spacing: 14)],
+            columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 4),
             spacing: 14
         ) {
             ForEach(CleanupCategory.allCases) { cat in
                 BentoCategoryCard(
                     category: cat,
                     items: viewModel.categoryItems[cat] ?? [],
-                    selection: viewModel.selection,
                     isFilterActive: viewModel.selectedCategoryFilter == cat,
                     onFilterSelected: {
                         if viewModel.selectedCategoryFilter == cat {
@@ -237,9 +269,6 @@ struct DashboardView: View {
                         } else {
                             viewModel.selectedCategoryFilter = cat
                         }
-                    },
-                    onSelectionChanged: {
-                        viewModel.recalculateReclaimable()
                     }
                 )
             }
@@ -296,7 +325,7 @@ struct DashboardView: View {
                                 .lineLimit(1)
                         }
                         
-                        Text(isID ? "Memeriksa cache sistem, sisa aplikasi, dan file besar" : "Inspecting system caches, app leftovers, and large files")
+                        Text(isID ? "Hanya membaca, tidak ada file yang diubah" : "Read-only, nothing is changed")
                             .font(.system(size: 11))
                             .foregroundColor(Color.mcOnSurfaceVariant)
                     } else if !hasScanned {
@@ -306,7 +335,7 @@ struct DashboardView: View {
                                 .foregroundColor(Color.mcOnSurface)
                         }
                         
-                        Text(isID ? "Analisis cepat & aman tanpa mengubah atau menghapus file Anda" : "Fast & safe analysis without modifying or deleting your files")
+                        Text(isID ? "Hanya membaca, tidak mengubah atau menghapus file Anda" : "Read-only: nothing is modified or deleted")
                             .font(.system(size: 11))
                             .foregroundColor(Color.mcOnSurfaceVariant)
                     } else {
@@ -318,13 +347,15 @@ struct DashboardView: View {
                             Text("•")
                                 .foregroundColor(Color.mcOutline)
                             
-                            Text(selectedCount == 0 ? (isID ? "\(ByteFormatter.string(from: totalEligible)) potensi dilepaskan" : "\(ByteFormatter.string(from: totalEligible)) potential to reclaim") : (isID ? "\(ByteFormatter.string(from: selectedBytes)) siap dilepaskan" : "\(ByteFormatter.string(from: selectedBytes)) ready to reclaim"))
+                            Text(selectedCount == 0 ? (isID ? "centang item di daftar" : "tick items in the list") : (isID ? "\(ByteFormatter.string(from: selectedBytes))" : "\(ByteFormatter.string(from: selectedBytes))"))
                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                 .foregroundColor(Color.mcPrimary)
                         }
                         
-                        Text(isID ? "Trash Safe: Dipindahkan ke Tempat Sampah, dapat dipulihkan kapan saja" : "Trash Safe: Moved to macOS Trash, can be restored at any time")
+                        let duration = DurationFormatter.string(from: viewModel.scanSummary?.scanDuration ?? 0)
+                        Text(isID ? "Dipindai dalam \(duration) · Item masuk Tempat Sampah, bisa dipulihkan" : "Scanned in \(duration) · Items go to the Trash and can be restored")
                             .font(.system(size: 11))
+                            .lineLimit(1)
                             .foregroundColor(Color.mcOnSurfaceVariant)
                     }
                 }
@@ -365,7 +396,7 @@ struct DashboardView: View {
                         HStack(spacing: 7) {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 13, weight: .bold))
-                            Text(isID ? "Mulai Pindai Cepat" : "Start Quick Scan")
+                            Text(isID ? "Mulai Pindai" : "Start Scan")
                                 .font(.system(size: 13, weight: .semibold))
                         }
                         .foregroundColor(Color.mcOnPrimaryCTA)
@@ -456,7 +487,7 @@ struct DashboardView: View {
             
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    let title = isID ? "Pembersihan Berhasil • \(ByteFormatter.string(from: result.bytesMoved)) Dipindahkan ke Tempat Sampah" : "Cleanup Successful • \(ByteFormatter.string(from: result.bytesMoved)) Moved to Trash"
+                    let title = isID ? "\(result.itemsMovedCount) item (\(ByteFormatter.string(from: result.bytesMoved))) dipindahkan ke Tempat Sampah" : "Moved \(result.itemsMovedCount) items (\(ByteFormatter.string(from: result.bytesMoved))) to Trash"
                     Text(title)
                         .font(.subheadline)
                         .fontWeight(.bold)
@@ -476,30 +507,12 @@ struct DashboardView: View {
                     .help(isID ? "Tutup notifikasi" : "Dismiss notification")
                 }
                 
-                HStack(spacing: 6) {
-                    let freeText = isID ? "Ruang bebas: \(ByteFormatter.string(from: result.beforeFreeBytes)) → \(ByteFormatter.string(from: result.effectiveAfterFreeBytes))" : "Free space: \(ByteFormatter.string(from: result.beforeFreeBytes)) → \(ByteFormatter.string(from: result.effectiveAfterFreeBytes))"
-                    Text(freeText)
-                        .font(.caption)
-                        .foregroundColor(Color.mcOnSurfaceVariant)
-                    
-                    let gainText = isID ? "(+\(ByteFormatter.string(from: result.freeSpaceGain)) bertambah)" : "(+\(ByteFormatter.string(from: result.freeSpaceGain)) gained)"
-                    Text(gainText)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundColor(Color.mcEmerald)
-                    
-                    Text("•")
-                        .font(.caption)
-                        .foregroundColor(Color.mcOutline)
-                    
-                    let countText = isID ? "\(result.itemsMovedCount) item dibersihkan" : "\(result.itemsMovedCount) items cleaned"
-                    Text(countText)
-                        .font(.caption)
-                        .foregroundColor(Color.mcOnSurfaceVariant)
-                }
+                Text(isID ? "Ruang bebas saat ini: \(ByteFormatter.string(from: result.afterFreeBytes))" : "Free space now: \(ByteFormatter.string(from: result.afterFreeBytes))")
+                    .font(.caption)
+                    .foregroundColor(Color.mcOnSurfaceVariant)
                 
                 HStack(spacing: 12) {
-                    let noteText = isID ? "Berkas aman di Tempat Sampah. Kosongkan Tempat Sampah di Finder untuk melepaskan ruang fisik secara permanen." : "Files are safe in macOS Trash. Empty Trash in Finder to permanently release physical space."
+                    let noteText = isID ? "Ruang disk baru bertambah setelah Tempat Sampah dikosongkan." : "Disk space is freed only after you empty the Trash."
                     Text(noteText)
                         .font(.caption2)
                         .foregroundColor(Color.mcOutline)
@@ -567,83 +580,12 @@ struct DashboardView: View {
     }
 }
 
-// MARK: - Recommendation Modal
-struct RecommendationExplanationView: View {
-    let count: Int
-    let bytes: Int64
-    var onConfirm: () -> Void
-    var onDismiss: () -> Void
-    
-    @ObservedObject private var languageManager = LanguageManager.shared
-    
-    var body: some View {
-        let isID = languageManager.language == .indonesian
-        return VStack(spacing: 16) {
-            HStack {
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.title)
-                    .foregroundColor(Color.mcEmerald)
-                Text(isID ? "Rekomendasi Pembersihan" : "Recommended Cleanup")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                    .foregroundColor(Color.mcOnSurface)
-            }
-            .padding(.top, 8)
-            
-            let introText = isID ? "SweepMyMac mengidentifikasi \(count) item dengan tingkat keamanan tinggi sebesar \(ByteFormatter.string(from: bytes))." : "SweepMyMac identified \(count) high-safety items totaling \(ByteFormatter.string(from: bytes))."
-            Text(introText)
-                .font(.body)
-                .foregroundColor(Color.mcOnSurfaceVariant)
-                .multilineTextAlignment(.center)
-            
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(Color.mcEmerald)
-                        .font(.caption)
-                    Text(isID ? "Termasuk cache yang dibuat otomatis kembali dan sisa data aplikasi." : "Includes auto-regenerated caches and residual app data.")
-                        .font(.caption)
-                        .foregroundColor(Color.mcOnSurface)
-                }
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(Color.mcOutline)
-                        .font(.caption)
-                    Text(isID ? "Mengecualikan runtime terlindungi, arsip penting, dan berkas pengguna." : "Excludes protected runtimes, critical archives, and user documents.")
-                        .font(.caption)
-                        .foregroundColor(Color.mcOnSurface)
-                }
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "trash.fill")
-                        .foregroundColor(Color.mcCoral)
-                        .font(.caption)
-                    Text(isID ? "Berkas dipindahkan ke macOS Trash secara aman, dapat dipulihkan kapan saja." : "Files are safely moved to macOS Trash and can be restored at any time.")
-                        .font(.caption)
-                        .foregroundColor(Color.mcOnSurface)
-                }
-            }
-            .padding(12)
-            .background(Color.mcSurfaceHigh)
-            .cornerRadius(8)
-            
-            HStack(spacing: 16) {
-                Button(isID ? "Batal" : "Cancel") {
-                    onDismiss()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                
-                Button(isID ? "Terapkan Pilihan" : "Apply Selection") {
-                    onConfirm()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.mcCyan)
-                .controlSize(.large)
-            }
-            .padding(.top, 8)
+private extension View {
+    /// Scroll target sitting a little above the view, so scrolling to it does not clip the view under the header.
+    /// Being an overlay, it adds no extra space to the layout.
+    func scrollAnchor<ID: Hashable>(_ id: ID) -> some View {
+        overlay(alignment: .top) {
+            Color.clear.frame(height: 1).id(id)
         }
-        .padding(24)
-        .frame(width: 440)
-        .background(Color.mcSurfaceContainer)
     }
 }

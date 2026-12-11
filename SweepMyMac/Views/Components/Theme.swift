@@ -40,7 +40,7 @@ extension Color {
     // Text & Foreground
     static let mcOnSurface = dynamic(light: 0x0F172A, dark: 0xDCE2F7)
     static let mcOnSurfaceVariant = dynamic(light: 0x475569, dark: 0xBBC9CF)
-    static let mcOutline = dynamic(light: 0x94A3B8, dark: 0x859399)
+    static let mcOutline = dynamic(light: 0x64748B, dark: 0x859399)
     static let mcOutlineVariant = dynamic(light: 0xE2E8F0, dark: 0x3C494E)
     static let mcOnPrimaryCTA = dynamic(light: 0xFFFFFF, dark: 0x070E1D)
     
@@ -52,6 +52,7 @@ extension Color {
     static let mcEmeraldDim = dynamic(light: 0x047857, dark: 0x48D99E)
     static let mcViolet = dynamic(light: 0x7C3AED, dark: 0xE0B6FF)
     static let mcVioletContainer = dynamic(light: 0xDDD6FE, dark: 0x6D11AD)
+    static let mcAmber = dynamic(light: 0xB45309, dark: 0xFBBF24)
     static let mcCoral = dynamic(light: 0xDC2626, dark: 0xFF5F56)
     static let mcCoralText = dynamic(light: 0xB91C1C, dark: 0xFFB4AB)
 }

@@ -9,6 +9,7 @@ enum ByteFormatter {
     }()
     
     static func string(from bytes: Int64) -> String {
+        if bytes == 0 { return "0 KB" } // ByteCountFormatter writes "Zero KB"
         return shared.string(fromByteCount: bytes)
     }
 }

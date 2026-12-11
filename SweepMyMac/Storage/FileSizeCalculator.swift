@@ -26,27 +26,31 @@ actor DefaultFileSizeCalculator: FileSizeCalculating {
         }
         
         // Directory recursive calculation
+        // No file-count cap and no package skipping: the number shown to the user must be the real one.
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .linkCountKey, .fileResourceIdentifierKey]
         guard let enumerator = fileManager.enumerator(
             at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey],
-            options: [.skipsPackageDescendants]
+            includingPropertiesForKeys: Array(keys),
+            options: []
         ) else { return 0 }
         
         var totalSize: Int64 = 0
-        var fileCount = 0
+        // Hard-linked files share one copy on disk, so each is counted once.
+        var seenLinkedFiles = Set<NSObject>()
         
         while let fileURL = enumerator.nextObject() as? URL {
             // Check for cancellation periodically
             if Task.isCancelled { return totalSize }
             
-            // Safety cap to prevent runaway calculation on massive trees
-            fileCount += 1
-            if fileCount > 50000 { break }
-            
             do {
-                let values = try fileURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey])
+                let values = try fileURL.resourceValues(forKeys: keys)
                 if values.isSymbolicLink == true { continue }
                 if values.isRegularFile == true {
+                    if (values.linkCount ?? 1) > 1,
+                       let identifier = values.fileResourceIdentifier as? NSObject,
+                       !seenLinkedFiles.insert(identifier).inserted {
+                        continue
+                    }
                     let size = values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0
                     totalSize += Int64(size)
                 }

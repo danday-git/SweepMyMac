@@ -52,21 +52,10 @@ struct CleanupBeforeAfter: Equatable, Sendable {
         self.categoryStats = categoryStats
     }
     
-    /// The effective or projected free space after cleanup.
-    /// On APFS, moving files to ~/.Trash might not immediately update the volumeAvailableCapacity
-    /// until Trash is emptied in Finder. Therefore, projected free space reflects the disk space freed.
-    var effectiveAfterFreeBytes: Int64 {
-        max(afterFreeBytes, beforeFreeBytes + bytesMoved)
-    }
-    
-    /// The effective or projected used space after cleanup.
-    var effectiveAfterUsedBytes: Int64 {
-        min(afterUsedBytes, max(0, beforeUsedBytes - bytesMoved))
-    }
-    
-    /// Total storage gained (freed up) from this cleanup.
+    /// Space actually freed on the volume, as measured. Moving files to the Trash usually
+    /// frees nothing until the Trash is emptied, so this is never projected from `bytesMoved`.
     var freeSpaceGain: Int64 {
-        max(bytesMoved, afterFreeBytes - beforeFreeBytes)
+        max(0, afterFreeBytes - beforeFreeBytes)
     }
     
     /// Reclaimable reduction (how much candidate backlog was cleaned).

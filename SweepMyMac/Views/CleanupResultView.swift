@@ -31,104 +31,42 @@ struct CleanupResultView: View {
                     .foregroundColor(Color.mcPrimary)
                 
                 let cleanedText = isID ?
-                    "\(successCount) item berhasil dibersihkan\(failureCount > 0 ? " • \(failureCount) item dilewati" : "")." :
-                    "\(successCount) item\(successCount == 1 ? "" : "s") cleaned successfully\(failureCount > 0 ? " • \(failureCount) item(s) skipped" : "")."
+                    "\(successCount) item dipindahkan\(failureCount > 0 ? " • \(failureCount) item dilewati" : "")." :
+                    "\(successCount) item\(successCount == 1 ? "" : "s") moved\(failureCount > 0 ? " • \(failureCount) item(s) skipped" : "")."
                 Text(cleanedText)
                     .font(.subheadline)
                     .foregroundColor(Color.mcOnSurfaceVariant)
             }
             
-            // 2. Before & After Storage Comparison Card
+            // 2. Measured storage state. Nothing here is projected.
             if let ba = beforeAfter {
-                VStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Image(systemName: "chart.bar.fill")
-                            .foregroundColor(Color.mcCyan)
+                        Text(isID ? "Ruang bebas saat ini" : "Free space now")
                             .font(.caption)
-                        Text(isID ? "Dampak Penyimpanan • Sebelum & Sesudah" : "Storage Impact • Before & After")
-                            .font(.caption)
-                            .fontWeight(.semibold)
                             .foregroundColor(Color.mcOnSurfaceVariant)
                         Spacer()
+                        Text(ByteFormatter.string(from: ba.afterFreeBytes))
+                            .font(.subheadline)
+                            .fontWeight(.bold)
+                            .foregroundColor(Color.mcOnSurface)
                     }
                     
-                    HStack(spacing: 0) {
-                        // BEFORE Column
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(isID ? "SEBELUM" : "BEFORE")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color.mcOutline)
-                            
-                            HStack(spacing: 4) {
-                                Text(isID ? "Bebas:" : "Free:")
-                                    .font(.caption2)
-                                    .foregroundColor(Color.mcOutline)
-                                Text(ByteFormatter.string(from: ba.beforeFreeBytes))
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(Color.mcOnSurface)
-                            }
-                            
-                            HStack(spacing: 4) {
-                                Text(isID ? "Terpakai:" : "Used:")
-                                    .font(.caption2)
-                                    .foregroundColor(Color.mcOutline)
-                                Text(ByteFormatter.string(from: ba.beforeUsedBytes))
-                                    .font(.caption)
-                                    .foregroundColor(Color.mcOnSurfaceVariant)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        
-                        // TRANSITION Indicator
-                        VStack(spacing: 4) {
-                            Image(systemName: "arrow.right.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(Color.mcEmerald)
-                            
+                    if ba.freeSpaceGain > 0 {
+                        HStack {
+                            Text(isID ? "Bertambah sejak sebelum pembersihan" : "Gained since before cleanup")
+                                .font(.caption)
+                                .foregroundColor(Color.mcOnSurfaceVariant)
+                            Spacer()
                             Text("+\(ByteFormatter.string(from: ba.freeSpaceGain))")
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.mcEmerald.opacity(0.14))
+                                .font(.caption)
+                                .fontWeight(.bold)
                                 .foregroundColor(Color.mcEmerald)
-                                .cornerRadius(4)
                         }
-                        .padding(.horizontal, 8)
-                        
-                        // AFTER Column
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(isID ? "SESUDAH" : "AFTER")
-                                .font(.system(size: 10, weight: .bold))
-                                .foregroundColor(Color.mcOutline)
-                            
-                            HStack(spacing: 4) {
-                                Text(isID ? "Bebas:" : "Free:")
-                                    .font(.caption2)
-                                    .foregroundColor(Color.mcOutline)
-                                Text(ByteFormatter.string(from: ba.effectiveAfterFreeBytes))
-                                    .font(.subheadline)
-                                    .fontWeight(.bold)
-                                    .foregroundColor(Color.mcEmerald)
-                            }
-                            
-                            HStack(spacing: 4) {
-                                Text(isID ? "Terpakai:" : "Used:")
-                                    .font(.caption2)
-                                    .foregroundColor(Color.mcOutline)
-                                Text(ByteFormatter.string(from: ba.effectiveAfterUsedBytes))
-                                    .font(.caption)
-                                    .foregroundColor(Color.mcOnSurfaceVariant)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     
-                    // Category breakdown pills
                     if !ba.categoryStats.isEmpty {
                         Divider()
-                            .padding(.vertical, 2)
-                        
                         HStack(spacing: 8) {
                             ForEach(ba.categoryStats) { stat in
                                 HStack(spacing: 4) {
@@ -169,7 +107,7 @@ struct CleanupResultView: View {
                                         .font(.caption2)
                                         .fontWeight(.semibold)
                                         .lineLimit(1)
-                                    Text("Reason: \(String(describing: result.status))")
+                                    Text(failureReason(result.status, isID: isID))
                                         .font(.system(size: 9))
                                         .foregroundColor(Color.mcOutline)
                                 }
@@ -192,7 +130,7 @@ struct CleanupResultView: View {
                     .font(.caption)
                     .padding(.top, 1)
                 
-                Text(isID ? "Berkas telah dipindahkan secara aman ke Tempat Sampah macOS. Anda dapat memeriksa atau memulihkannya kapan saja. Untuk mengosongkan ruang APFS secara fisik, kosongkan Tempat Sampah di Finder." : "Files were safely moved to your macOS Trash. You can inspect or restore them at any time. To permanently reclaim physical APFS storage, empty the Trash in Finder.")
+                Text(isID ? "File ada di Tempat Sampah dan bisa dipulihkan. Ruang disk baru bertambah setelah Tempat Sampah dikosongkan di Finder." : "Files are in the Trash and can be restored. Disk space is freed only after you empty the Trash in Finder.")
                     .font(.caption2)
                     .foregroundColor(Color.mcOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
@@ -228,5 +166,14 @@ struct CleanupResultView: View {
         }
         .padding(24)
         .frame(width: 480)
+    }
+    
+    private func failureReason(_ status: TrashOperationStatus, isID: Bool) -> String {
+        switch status {
+        case .moved: return isID ? "Dipindahkan" : "Moved"
+        case .failed: return isID ? "macOS gagal memindahkan item ini (cek izin akses)." : "macOS could not move this item (check permissions)."
+        case .disappeared: return isID ? "Item sudah tidak ada." : "The item no longer exists."
+        case .rejected: return isID ? "Dilewati demi keamanan." : "Skipped for safety."
+        }
     }
 }

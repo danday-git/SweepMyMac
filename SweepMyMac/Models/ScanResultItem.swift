@@ -25,6 +25,11 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
     var structuredExplanation: CleanupExplanation?
     var filesystemIdentity: FilesystemIdentity?
 
+    /// A large folder inside ~/Library belongs to an app, not to the user.
+    var isApplicationData: Bool {
+        category == .largeFiles && path.path.contains("/Library/")
+    }
+    
     var identity: FilesystemIdentity {
         return filesystemIdentity ?? FilesystemIdentity(url: path)
     }
@@ -40,7 +45,7 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
         if developerType == .xcodeArchives || status == .protected || confidence == .low || status == .unknown || status == .notJunk {
             return .protected
         }
-        if isEligibleForCleanup && confidence == .high {
+        if isEligibleForCleanup && confidence != .medium {
             return .safeToClean
         }
         return .needsReview
@@ -52,6 +57,9 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
 
     func whyDialogTitle(for language: AppLanguage) -> String {
         let isID = language == .indonesian
+        if status == .unknown {
+            return isID ? "Mengapa item ini tidak dicentang?" : "Why is this item not selected?"
+        }
         switch confidenceTier {
         case .safeToClean:
             return isID ? "Mengapa SweepMyMac dapat membersihkan ini?" : "Why can SweepMyMac clean this?"
@@ -68,11 +76,15 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
 
     func humanExplanationText(for language: AppLanguage) -> String {
         let isID = language == .indonesian
-        if let structured = structuredExplanation {
+        // The structured text for large items is English only; use the localized text below.
+        if let structured = structuredExplanation, category != .largeFiles {
             return structured.whatIsIt
         }
         if category == .appLeftovers, let app = ownerApplication {
             return isID ? "Data ini milik '\(app)', yang sudah tidak terpasang di Mac Anda." : "This data belongs to '\(app)', which is no longer installed on your Mac."
+        }
+        if category == .caches && status == .unknown {
+            return isID ? "Belum dikenali SweepMyMac: folder cache yang aplikasi pemiliknya tidak diketahui." : "Not recognized by SweepMyMac: a cache folder whose owning app is unknown."
         }
         if category == .caches {
             return isID ? "Ini adalah data cache aplikasi sementara yang biasanya dapat dibuat ulang jika dibutuhkan." : "This is temporary application cache data that can normally be regenerated if needed."
@@ -81,7 +93,13 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
             if developerType == .xcodeArchives {
                 return isID ? "Xcode Archives berisi arsip build rilis, simbol dSYM, dan riwayat distribusi." : "Xcode Archives contain release builds, dSYM symbols, and distribution history."
             }
+            if developerType == .colimaData || developerType == .dockerCache {
+                return isID ? "Disk virtual berisi container, image, dan volume Anda." : "Virtual disk holding your containers, images and volumes."
+            }
             return isID ? "Ini adalah cache pengembang atau artefak build." : "This is developer cache or build artifact data."
+        }
+        if isApplicationData {
+            return isID ? "Data aplikasi \(name). Dipakai oleh aplikasinya, bukan berkas pribadi Anda." : "App data of \(name). Used by that app; not one of your own files."
         }
         if category == .largeFiles {
             return isID ? "Ini adalah berkas atau folder besar yang ditemukan di Mac Anda. Memerlukan tinjauan sebelum tindakan diambil." : "This is a large file or folder discovered on your Mac. It requires personal review before taking action."
@@ -95,15 +113,25 @@ struct ScanResultItem: Identifiable, Equatable, Hashable, Sendable {
 
     func consequenceExplanationText(for language: AppLanguage) -> String {
         let isID = language == .indonesian
-        if let structured = structuredExplanation, let c = structured.consequence {
+        // The structured text for large items is English only and assumes the app moves them; it does not.
+        if let structured = structuredExplanation, let c = structured.consequence, category != .largeFiles {
             return c
+        }
+        if status == .unknown {
+            return isID ? "SweepMyMac tidak mengenali isinya, jadi tidak bisa memastikan aman atau tidak. Periksa di Finder sebelum menghapusnya sendiri." : "SweepMyMac does not recognize this, so it cannot tell whether removing it is safe. Check it in Finder before deleting it yourself."
         }
         switch confidenceTier {
         case .safeToClean:
             return isID ? "Aman memindahkan item ini ke Tempat Sampah. SweepMyMac tidak menghapus berkas secara permanen, dan Anda dapat memulihkannya dari Tempat Sampah jika diperlukan." : "Moving this item to Trash is safe. SweepMyMac does not permanently delete files, and you can restore it from Trash if needed."
         case .needsReview:
             if category == .largeFiles {
-                return isID ? "Menghapus item ini akan menghapus berkas pribadi atau data runtime Anda. Tinjau dengan teliti di Finder sebelum memindahkan ke Tempat Sampah." : "Deleting this item will remove your personal file or runtime data. Review carefully in Finder before moving to Trash."
+                if isApplicationData {
+                    return isID ? "SweepMyMac hanya menampilkan folder ini. Jangan hapus lewat Finder selama aplikasinya masih dipakai; kosongkan dari pengaturan aplikasinya, atau hapus aplikasinya dulu." : "SweepMyMac only shows this folder. Do not delete it in Finder while you still use the app; clear it from the app's own settings, or remove the app first."
+                }
+                return isID ? "SweepMyMac hanya menampilkan item ini dan tidak memindahkannya. Jika tidak dipakai lagi, pindahkan atau hapus sendiri lewat Finder." : "SweepMyMac only shows this item and never moves it. If you no longer need it, move or delete it yourself in Finder."
+            }
+            if category == .appLeftovers {
+                return isID ? "Folder ini bisa berisi data atau pengaturan dari aplikasi yang sudah tidak ada. Pilih hanya jika Anda tidak akan memakai aplikasi itu lagi." : "This may contain data or settings from an app that is no longer installed. Select it only if you will not use that app again."
             }
             return isID ? "Menghapus cache ini mungkin membuat aplikasi atau alat mengunduh ulang dependensi saat dijalankan berikutnya." : "Removing this cache may cause the application or tool to redownload dependencies the next time it runs."
         case .protected:

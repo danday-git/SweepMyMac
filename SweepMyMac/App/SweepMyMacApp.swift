@@ -18,8 +18,8 @@ struct SweepMyMacApp: App {
     var body: some Scene {
         WindowGroup {
             DashboardView()
-                .frame(minWidth: 600, minHeight: 460)
+                .frame(minWidth: 700, minHeight: 520)
         }
-        .defaultSize(width: 760, height: 540)
+        .defaultSize(width: 1100, height: 800)
     }
 }

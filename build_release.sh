@@ -1,10 +1,12 @@
 #!/bin/bash
 set -e
+cd "$(dirname "$0")"
+source ./sdk-env.sh
 
 echo "Building SweepMyMac for Release (Optimized for size: -Osize & dead_strip)..."
 swift build -c release -Xswiftc -Osize -Xlinker -dead_strip
 
-RELEASE_BIN=".build/out/Products/Release/SweepMyMac"
+RELEASE_BIN="$(swift build -c release --show-bin-path)/SweepMyMac"
 APP_DIR="SweepMyMac.app"
 
 echo "Packaging App Bundle structure..."
