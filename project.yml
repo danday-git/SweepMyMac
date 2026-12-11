@@ -15,7 +15,7 @@ targets:
         CFBundleName: SweepMyMac
         CFBundleDisplayName: SweepMyMac
         CFBundleIdentifier: com.sweepmymac.SweepMyMac
-        CFBundleShortVersionString: 1.0.0
+        CFBundleShortVersionString: "0.1"
         CFBundleVersion: "1"
         LSMinimumSystemVersion: "14.0"
         NSPrincipalClass: NSApplication

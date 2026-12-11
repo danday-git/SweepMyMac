@@ -1,43 +1,66 @@
+<div align="center">
+
 # SweepMyMac
 
-[Bahasa Indonesia](README.md) · **English**
+**Find out what is filling your Mac's disk, then clean it safely.**
 
-![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-lightgrey)
+[![Release](https://img.shields.io/github/v/release/danday-git/SweepMyMac?color=blue)](https://github.com/danday-git/SweepMyMac/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/danday-git/SweepMyMac/total?color=blue)](https://github.com/danday-git/SweepMyMac/releases)
+![Platform](https://img.shields.io/badge/macOS-14%2B-lightgrey)
 ![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange)
-![UI](https://img.shields.io/badge/UI-SwiftUI-blue)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A macOS app that shows what is filling your disk and helps you clean it safely. Files are only **moved to the Trash**, never permanently deleted.
+[**Download**](https://github.com/danday-git/SweepMyMac/releases/latest) ·
+[Quick Start](#quick-start) ·
+[Screenshots](#screenshots) ·
+[FAQ](#faq) ·
+[Bahasa Indonesia](README.md)
 
-## 🚀 Quick Start (for Beginners)
+<img src="docs/screenshots/Result-Dark-en.png" alt="SweepMyMac scan results" width="720">
 
-No Terminal and no coding needed. For Macs with Apple silicon (M1 or later), macOS 14 or newer.
+</div>
 
-### 1. Download
+---
 
-Open the [download page](https://github.com/danday-git/SweepMyMac/releases/latest) and click **SweepMyMac.zip**.
+## About
 
-### 2. Install
+SweepMyMac is a native macOS app for analyzing and cleaning storage. It shows where your disk space goes, explains every finding, and only **moves files to the Trash**, never deleting them permanently.
 
-Double-click the zip file, then drag **SweepMyMac** into your **Applications** folder.
+## Features
 
-### 3. Open it (only needed once)
+| Feature | Description |
+| --- | --- |
+| **Storage breakdown** | Applications, your files, app data, developer data, caches and system |
+| **Prioritized suggestions** | The three biggest ways to free up space, listed first |
+| **Grouped list** | *Ready to clean*, *Needs your decision* and *Info only* |
+| **Explanation per item** | What it is, and what happens if you clean it |
+| **Colima profiles** | Size, status and last activity of each Docker profile |
+| **Private** | No network access, no telemetry, no external dependencies |
+| **Two languages** | Indonesian and English, with dark and light mode |
 
-Double-click **SweepMyMac**. macOS will block it because the app is not verified by Apple. Close the message, then open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+## Quick Start
 
-(On macOS 14: right-click the app → **Open**.)
+No Terminal needed. Requires a Mac with Apple silicon (M1 or later) and macOS 14 or newer.
 
-### 4. Clean up
+### Installation
+
+1. Download **`SweepMyMac.zip`** from the [releases page](https://github.com/danday-git/SweepMyMac/releases/latest).
+2. Double-click the zip file, then drag **SweepMyMac** into your **Applications** folder.
+3. Open the app. The first time, macOS blocks it because it is not verified by Apple:
+   - **macOS 15 or later:** open **System Settings → Privacy & Security**, then click **Open Anyway**.
+   - **macOS 14:** right-click the app and choose **Open**.
+
+### Usage
 
 | Step | What you do |
 | :---: | --- |
-| 1 | Click **Start Scan** and wait. No file is changed. |
-| 2 | Click **Clean Now**. Safe items are already selected. |
-| 3 | Check the list, click **Move to Trash**, then confirm. |
-| 4 | Empty the **Trash** so the disk space is actually freed. |
+| **1** | Click **Start Scan**. Scanning only reads; it changes nothing. |
+| **2** | Click **Clean Now**. Only safe items are selected automatically. |
+| **3** | Check the list, click **Move to Trash**, then confirm. |
+| **4** | Empty the **Trash** so the disk space is actually freed. |
 
 > [!TIP]
-> Picked something by mistake? Until you empty the Trash you can get it back: open the Trash, right-click the file → **Put Back**.
+> Picked something by mistake? Until you empty the Trash, open it, right-click the file and choose **Put Back**.
 
 ## Screenshots
 
@@ -45,38 +68,67 @@ Double-click **SweepMyMac**. macOS will block it because the app is not verified
 
 | Dark Mode | Light Mode |
 | :---: | :---: |
-| <img src="docs/screenshots/Dark-en.png" alt="Before Scanning, Dark Mode" width="400"> | <img src="docs/screenshots/Light-en.png" alt="Before Scanning, Light Mode" width="400"> |
+| <img src="docs/screenshots/Dark-en.png" alt="Before scanning, dark mode" width="400"> | <img src="docs/screenshots/Light-en.png" alt="Before scanning, light mode" width="400"> |
 
 ### After Scanning
 
 | Dark Mode | Light Mode |
 | :---: | :---: |
-| <img src="docs/screenshots/Result-Dark-en.png" alt="After Scanning, Dark Mode" width="400"> | <img src="docs/screenshots/Result-Light-en.png" alt="After Scanning, Light Mode" width="400"> |
+| <img src="docs/screenshots/Result-Dark-en.png" alt="After scanning, dark mode" width="400"> | <img src="docs/screenshots/Result-Light-en.png" alt="After scanning, light mode" width="400"> |
 
 <sub>Screenshots use sample data.</sub>
 
-## Table of Contents
+## What Gets Scanned
 
-- [Quick Start](#-quick-start-for-beginners)
-- [Screenshots](#screenshots)
-- [Features](#features)
-- [Build from Source](#build-from-source)
-- [What Gets Scanned](#what-gets-scanned)
-- [Safety](#safety)
-- [Development](#development)
-- [Contributing](#contributing)
-- [License](#license)
+| Category | Contents | Handling |
+| --- | --- | --- |
+| **App Leftovers** | Data from removed apps | Caches and logs automatically; data and settings selected manually |
+| **App Caches** | `~/Library/Caches` | Only recognized caches can be cleaned |
+| **Developer Data** | Xcode DerivedData, npm, Gradle, Maven, CocoaPods, Homebrew, Yarn, pnpm, Android Studio | Some automatically, some selected manually |
+| **Large Files** | Files and folders of 1 GB or more | View only |
 
-## Features
+Xcode Archives, Docker data and Colima data are shown but **protected**.
 
-- **Storage breakdown from real data**: Applications, Your Files, App Data, Developer Data, Caches, and System & Other.
-- **Ways to Free Up Space**: the three biggest opportunities are listed first.
-- **Grouped list**: *Ready to clean*, *Needs your decision*, and *Info only*.
-- **An explanation for every item**: the ⓘ button says what it is and what happens if you clean it.
-- **Colima (Docker) profiles**: size, status and last activity of each profile.
-- **Scan progress**: timer and per-step status.
-- **Indonesian & English**, dark & light mode.
-- No external dependencies and no telemetry.
+## Safety
+
+- **Trash only.** Uses the native macOS Trash API; files can be restored until you empty the Trash.
+- **Always asks first.** No automatic cleanup and no background processes.
+- **Re-validated.** Every item is checked again right before it is moved; symlinks and protected locations are rejected.
+- **No admin rights.** Works only inside your home folder and never asks for `sudo`.
+
+See [SECURITY.md](SECURITY.md) for details.
+
+## FAQ
+
+<details>
+<summary><b>Why does macOS warn me when I first open the app?</b></summary>
+<br>
+The app is ad-hoc signed and not notarized by Apple. Follow step 3 under Installation.
+</details>
+
+<details>
+<summary><b>Why did my free space not increase after cleaning?</b></summary>
+<br>
+The files are still in the Trash. Space is freed once you empty it.
+</details>
+
+<details>
+<summary><b>Why are some caches labelled "Unrecognized"?</b></summary>
+<br>
+SweepMyMac does not know which app owns them, so it leaves them alone. You can inspect them with the Finder button.
+</details>
+
+<details>
+<summary><b>Were some folders skipped during the scan?</b></summary>
+<br>
+macOS restricts access to some folders. For fuller results, enable <b>System Settings → Privacy & Security → Full Disk Access</b> for SweepMyMac.
+</details>
+
+<details>
+<summary><b>Does it run on Intel Macs?</b></summary>
+<br>
+The release file is for Apple silicon only. On an Intel Mac, build from source.
+</details>
 
 ## Build from Source
 
@@ -85,46 +137,8 @@ Apple Command Line Tools (`xcode-select --install`) are enough; Xcode is not req
 ```bash
 git clone https://github.com/danday-git/SweepMyMac.git
 cd SweepMyMac
-./run.sh
-```
-
-To create `SweepMyMac.app` and `SweepMyMac.zip`:
-
-```bash
-./build_release.sh
-```
-
-The build targets the architecture of the Mac that builds it (not a Universal Binary).
-
-## What Gets Scanned
-
-| Category | Contents | Cleaned? |
-| --- | --- | --- |
-| App Leftovers | Data from removed apps | Caches and logs automatically; data and settings only if you select them |
-| App Caches | `~/Library/Caches` | Recognized caches only |
-| Developer Data | Xcode DerivedData, npm, Gradle, Maven, CocoaPods, Homebrew, Yarn, pnpm, Android Studio | Some automatically, some only if you select them |
-| Large Files | Files and folders of 1 GB or more | No, view only |
-
-Xcode Archives, Docker data and Colima data are shown but **protected**. For Colima profiles, the app only copies a command for you to run in Terminal.
-
-## Safety
-
-- Uses only the native macOS Trash API. Files can be restored until you empty the Trash.
-- No automatic cleanup and no background processes.
-- Every item is validated again right before it is moved; symlinks and protected locations are rejected.
-- Works only inside your home folder and never asks for `sudo`.
-
-See [SECURITY.md](SECURITY.md) for details.
-
-> [!TIP]
-> macOS restricts some folders, and those are skipped. For fuller results, enable **System Settings → Privacy & Security → Full Disk Access** for SweepMyMac.
-
-## Development
-
-```
-SweepMyMac/         App source (Models, Scanner, Safety, Cleanup, ViewModels, Views)
-SweepMyMacTests/    Unit tests
-docs/screenshots/   README images
+./run.sh              # build and run
+./build_release.sh    # create SweepMyMac.app and SweepMyMac.zip
 ```
 
 Running the tests requires Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
@@ -134,9 +148,17 @@ xcodegen generate
 xcodebuild -scheme SweepMyMac -destination 'platform=macOS' test CODE_SIGNING_ALLOWED=NO
 ```
 
+### Project structure
+
+```
+SweepMyMac/         App source (Models, Scanner, Safety, Cleanup, ViewModels, Views)
+SweepMyMacTests/    Unit tests
+docs/screenshots/   README images
+```
+
 ## Contributing
 
-Issues and pull requests are welcome. Changes that affect file removal should come with tests.
+Bug reports and ideas are welcome in [Issues](https://github.com/danday-git/SweepMyMac/issues). Pull requests too; changes that affect file removal must come with tests.
 
 ## License
 

@@ -39,7 +39,7 @@ APP_SIZE=$(du -sh "$APP_DIR" | awk '{print $1}')
 ZIP_SIZE=$(du -sh "SweepMyMac.zip" | awk '{print $1}')
 
 echo "=========================================="
-echo " SweepMyMac v1.0 Release Package Ready!"
+echo " SweepMyMac v0.1 Release Package Ready!"
 echo "   Binary Size  : $BIN_SIZE"
 echo "   App Bundle   : $APP_SIZE"
 echo "   Release Zip  : $ZIP_SIZE"
